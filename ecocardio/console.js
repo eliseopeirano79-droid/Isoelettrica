@@ -92,7 +92,8 @@
     function check(key,title){const label=node('label','eco-check'),input=node('input');input.type='checkbox';input.id='ecol-'+key;input.onchange=()=>{opts[key]=input.checked;refreshLegend();};label.append(input,document.createTextNode(title));return label;}
     function refreshLegend(){const {low,high}=root.EcoColor.bounds(opts);legend.textContent='Verso la sonda '+(opts.invert?'blu':'rosso')+' · da '+Math.round(low*100)+' a +'+Math.round(high*100)+' cm/s · PRF equivalente '+(4*2.5e6*(opts.scale/100)/1540/1000).toFixed(1)+' kHz (2,5 MHz simulati)';}
     refreshLegend();
-    color.append(legend,simple,check('invert','Inverti la mappa'),check('vectors','Mostra fascio e vettori di flusso'),adv,roi);
+    const angle=node('p','eco-readout eco-lesson');angle.id='ecoAngoloFlusso';
+    color.append(legend,angle,simple,check('invert','Inverti la mappa'),check('vectors','Mostra fascio e vettori di flusso'),adv,roi);
     const learn=details('Leggi il flusso','eco-lesson');
     learn.append(node('p','','Il raggio misura la velocità lungo la propria direzione. A 90° il segnale assiale si annulla. Abbassa la scala per vedere il colore cambiare segno quando la velocità supera il limite visualizzabile. Aumenta il guadagno per rendere visibili i segnali deboli.'));
     const exercise=node('button','','Osserva il rigurgito mitralico in sistole');let regurg=false;

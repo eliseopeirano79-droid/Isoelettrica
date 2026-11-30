@@ -175,7 +175,7 @@ function reperi(M) {
   rho.sort((a, b) => a - b); const Rm = RmEndo || (rho.length ? rho[Math.floor(rho.length * 0.15)] : 0.25 * L);
   const terrIVA = norm(orto(add(ant, mul(versoVS, -0.6)), axb));
   const medie = {cava:centroDi(trova(M,/^Inferior vena cava/)),arco:centroDi(trova(M,/^Aortic arch/)),asc:centroDi(trova(M,/^Ascending aorta/))};
-  return { medie, apice, base, axb, L, versoVS, n4, ant, ao, cLV, cRV, cLA, cRA, Rm, terrIVA, oC, aC, destre: [RV, RA], q: {} };
+  return { assePolmonare:M.find(m=>m.asseEtichetta)?.asseEtichetta || [], medie, apice, base, axb, L, versoVS, n4, ant, ao, cLV, cRV, cLA, cRA, Rm, terrIVA, oC, aC, destre: [RV, RA], q: {} };
 }
 /* Correzione dichiarata del modello: nella mesh BodyParts3D la superficie settale del ventricolo destro è irregolare
    e dista fino a 1 cm dall'epicardio settale del sinistro. Riempito come tessuto, il setto risulterebbe spesso quasi il
@@ -795,7 +795,39 @@ function profonditaSezione(sezione, P, G, mezzo, giaDeformata = false) {
   return Math.min(24, Math.max(8, Math.ceil(massimo ? massimo / cm + margine : P.prof / cm)));
 }
 
-const API = { contattoRelativo, centratoNelSettore, profonditaSezione, VALVULOPATIE, velocita, misureCW, orienta3, normalePelle, suPelle, scivola, guida, REALE, INCLINAZIONE, FINESTRA, correggiSetto, assi, salda, taglia, unisci, tipoDi, reperi, deforma, contrazione, piano, orienta, valvole, apertura, torace, ingresso, frazione, classeFE, VISTE, QUADRI };
+  /* direzione del flusso anterogrado: il riempimento va dall'anello atrioventricolare verso la punta, l'eiezione
+     dalla punta verso la valvola aortica (le linee di flusso del ventricolo sinistro convergono sull'efflusso) */
+  function direzioneFlusso(G,v) {
+    if(v.nome==='polmonare')return v.n;
+    if(v.nome==='tricuspide')return norm(add(mul(norm(sub(G.cRV,v.c)),.75),mul(v.n,.25)));
+    const A = assi(G); return v.tipo === 'sl' ? norm(add(mul(norm(sub(v.c, A.apE)), 0.7), mul(v.n, 0.3))) : norm(add(mul(norm(sub(A.apE, v.c)), 0.75), mul(v.n, 0.25))); }
+  function gettiValvolari(G,valvoleAttuali,lesione,fase,contrazioneAttuale=0) {
+    const out = [], cm = G.Tr.cm, vv = nm => valvoleAttuali.find(v => v.nome === nm);
+    for (const nm of ['mitrale', 'tricuspide', 'aortica','polmonare']) {
+      const v = vv(nm); if (!v) continue; const c = velocita(nm, lesione, fase).find(x => x.dir === 1); if (!c) continue;
+      const st = lesione && lesione.valv === nm && lesione.tipo === 'stenosi', fd = direzioneFlusso(G,v);
+      if (st) out.push({ valve:nm, reverse:false, o: v.c, d: fd, L: 4.5 * cm, w0: Math.max(0.25 * cm, 2 * lesione.g.ap * v.r * 0.5), w1: 1.6 * cm, v: c.v, pisa: 0.5 * cm });
+      else if(nm==='polmonare' && G.assePolmonare?.length){
+        // La radice e il tronco cambiano direzione. Il getto condivide la linea
+        // centrale registrata del vaso e la deformazione del fotogramma.
+        const path=[sub(v.c,mul(fd,1.5*cm)),v.c,...G.assePolmonare.map(p=>deforma(G,p,contrazioneAttuale,[]))];
+        for(let i=1;i<path.length;i++){
+          const delta=sub(path[i],path[i-1]),length=len(delta);
+          if(length>1e-5)out.push({valve:nm,reverse:false,o:path[i-1],d:mul(delta,1/length),L:length,w0:1.2*cm,w1:1.2*cm,v:c.v});
+        }
+      }
+      else if (v.tipo === 'sl') out.push({ valve:nm, reverse:false, o: sub(v.c, mul(fd, 2.0 * cm)), d: fd, L: 4.4 * cm, w0: 1.2 * cm, w1: 1.5 * cm, v: c.v });
+      else out.push({ valve:nm, reverse:false, o: v.c, d: fd, L: (nm === 'mitrale' ? 4.6 : 3.8) * cm * Math.min(1, 0.35 + c.v / 0.8), w0: 1.1 * v.r, w1: 0.8 * v.r, v: c.v });
+    }
+    if (lesione && lesione.tipo === 'insufficienza') {
+      const v = vv(lesione.valv), c = v && velocita(lesione.valv, lesione, fase).find(x => x.dir === -1);
+      if (c) { const e = Math.min(1, c.v / (lesione.valv === 'mitrale' ? 4 : lesione.valv === 'aortica' ? 3.5 : 2.2)), g = lesione.g;
+        out.push({ valve:v.nome, reverse:true, o: v.c, d: mul(direzioneFlusso(G,v), -1), L: g.L * cm * (0.35 + 0.65 * e), w0: g.vc * cm, w1: (g.vc + g.L * 0.42) * cm, v: c.v, pisa: (0.25 + 0.9 * g.vc) * cm }); }
+    }
+    return out;
+  }
+
+const API = { gettiValvolari, contattoRelativo, centratoNelSettore, profonditaSezione, VALVULOPATIE, velocita, misureCW, orienta3, normalePelle, suPelle, scivola, guida, REALE, INCLINAZIONE, FINESTRA, correggiSetto, assi, salda, taglia, unisci, tipoDi, reperi, deforma, contrazione, piano, orienta, valvole, apertura, torace, ingresso, frazione, classeFE, VISTE, QUADRI };
 if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
 
 /* ====================================================================== interfaccia */
@@ -906,7 +938,7 @@ function avvia() {
     g.putImageData(im, 0, 0);
   }
   function misura() {
-    const box = tela.getBoundingClientRect(), dpr = Math.min(root.devicePixelRatio || 1, 1.5);
+    const box = tela.getBoundingClientRect(), dpr = Math.min(root.devicePixelRatio || 1, 1.5,1440/Math.max(1,box.width),900/Math.max(1,box.height));
     const w = Math.max(280, Math.round(box.width * dpr)), h = Math.max(240, Math.round(box.height * dpr));
     if (w === W && h === H) return; W = w; H = h; tela.width = W; tela.height = H; masc.width = Math.ceil(W / 2); masc.height = Math.ceil(H / 2);
     ox = W / 2; oy = 30 * dpr; creaGrana(); scala();
@@ -1312,6 +1344,8 @@ function avvia() {
     cx.font = '700 ' + Math.round(px * 1.05) + 'px system-ui,-apple-system,sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
     for (const [t, u, d] of posEt) {
       const x=ox+u*S, y=oy+d*S;
+      const mx=Math.floor(x*pm.width/W),my=Math.floor(y*pm.height/H),pixel=my*pm.width+mx;
+      if(mx<0||my<0||mx>=pm.width||my>=pm.height||buf[pixel]||!sil[pixel])continue;
       if (!sezioni.visibile(u,d,P,MEZZO,coste && ombre)) continue;
       cx.lineWidth = 3; cx.strokeStyle = 'rgba(0,0,0,.8)'; cx.strokeText(t, x, y); cx.fillStyle = '#ffd95e'; cx.fillText(t, x, y);
     }
@@ -1409,7 +1443,7 @@ function avvia() {
     const y = mul(Q.d, -1), z = cross(Q.u, y), m = new T.Matrix4().makeBasis(new T.Vector3().fromArray(Q.u), new T.Vector3().fromArray(y), new T.Vector3().fromArray(z)); obj.quaternion.setFromRotationMatrix(m);
   }
   function posaVentaglio() {
-    const v = [P.o[0], P.o[1], P.o[2]], n = 24, R = P.prof * 0.92;
+    const v = [P.o[0], P.o[1], P.o[2]], n = 24, R = P.prof;
     for (let i = 0; i <= n; i++) { const a = -MEZZO + 2 * MEZZO * i / n, p = add(P.o, add(mul(P.d, Math.cos(a) * R), mul(P.u, Math.sin(a) * R))); v.push(p[0], p[1], p[2]); }
     const idx = []; for (let i = 1; i <= n; i++) idx.push(0, i, i + 1);
     const g = ventaglio.geometry; g.setAttribute('position', new T.Float32BufferAttribute(v, 3)); g.setIndex(idx); g.computeBoundingSphere();
@@ -1471,7 +1505,7 @@ function avvia() {
   function inquadra() { const v = idVista; az = v[0] === 'a' ? 0.85 : v === 'sub' ? 0.1 : 0.25; el = v === 'sub' ? -0.05 : 0.22; sporco3d = true; }
   let mappa2d=null, canvasMappa=null;
   function attivaDisegno2d(c) {
-    return root.ISO_ECO_2D ? root.ISO_ECO_2D.crea(c, () => ({ G, P, M, ossa: visibili.scheletro ? scheletroM : [], bersP, fantasma, modo: $('#ecoManovra').value }), p => { posa = scivola(G.Tr, posa, p); mosso = true; sporcoP = sporco3d = true; }, iniziaAngoli, trascinaAngoli, contattoRelativo) : null;
+    return root.ISO_ECO_2D ? root.ISO_ECO_2D.crea(c, () => ({ G, P, M, ossa: visibili.scheletro ? scheletroM : [], bersP, fantasma, focus: names[consoleEco.highlight()], modo: $('#ecoManovra').value }), p => { posa = scivola(G.Tr, posa, p); mosso = true; sporcoP = sporco3d = true; }, iniziaAngoli, trascinaAngoli, contattoRelativo) : null;
   }
   function aggiornaComandiMappa() {
     const b=$('#ecoMappa');
@@ -1595,34 +1629,13 @@ function avvia() {
     if ((mmT += dt) > 0.5) { mmT = 0; mmx.fillStyle = 'rgba(255,255,255,.35)'; for (let i = 1; i * G.Tr.cm * S * k < h; i++) if (i % 5 === 0) mmx.fillRect(w - 3, i * G.Tr.cm * S * k, 3, 1); }
   }
   let mmAcc = 0, mmT = 0, dtUltimo = 0;
-  /* ---- color Doppler: flussi normali e getti patologici come forme nel piano; rosso verso la sonda, blu in
-     allontanamento, mosaico dove la velocità supera il limite di Nyquist (turbolenza, aliasing) ---- */
+  /* Campi di flusso in coordinate anatomiche e campionamento sul piano corrente. */
   const colorSettings={...root.EcoColor.defaults}, colorRenderer=root.EcoColor.crea();
   const colorMask=document.createElement('canvas'), maskCtx=colorMask.getContext('2d',{willReadFrequently:true});
   let lastColorLayer=null, vectorGroup=null, idealCache=null;
   function sc3(p) { const w = sub(p, P.o); return [dot(w, P.u) * S + ox, dot(w, P.d) * S + oy]; }
-  /* direzione del flusso anterogrado: il riempimento va dall'anello atrioventricolare verso la punta, l'eiezione
-     dalla punta verso la valvola aortica (le linee di flusso del ventricolo sinistro convergono sull'efflusso) */
-  function flusso(v) {
-    if(v.nome==='polmonare')return v.n;
-    if(v.nome==='tricuspide')return norm(add(mul(norm(sub(G.cRV,v.c)),.75),mul(v.n,.25)));
-    const A = assi(G); return v.tipo === 'sl' ? norm(add(mul(norm(sub(v.c, A.apE)), 0.7), mul(v.n, 0.3))) : norm(add(mul(norm(sub(A.apE, v.c)), 0.75), mul(v.n, 0.25))); }
-  function getti() {
-    const out = [], cm = G.Tr.cm, vv = nm => valvoleAttuali.find(v => v.nome === nm);
-    for (const nm of ['mitrale', 'tricuspide', 'aortica','polmonare']) {
-      const v = vv(nm); if (!v) continue; const c = velocita(nm, lesione, fase).find(x => x.dir === 1); if (!c) continue;
-      const st = lesione && lesione.valv === nm && lesione.tipo === 'stenosi', fd = flusso(v);
-      if (st) out.push({ o: v.c, d: fd, L: 4.5 * cm, w0: Math.max(0.25 * cm, 2 * lesione.g.ap * v.r * 0.5), w1: 1.6 * cm, v: c.v, pisa: 0.5 * cm });
-      else if (v.tipo === 'sl') out.push({ o: sub(v.c, mul(fd, 2.0 * cm)), d: fd, L: 4.4 * cm, w0: 1.2 * cm, w1: 1.5 * cm, v: c.v });
-      else out.push({ o: v.c, d: fd, L: (nm === 'mitrale' ? 4.6 : 3.8) * cm * Math.min(1, 0.35 + c.v / 0.8), w0: 1.1 * v.r, w1: 0.8 * v.r, v: c.v });
-    }
-    if (lesione && lesione.tipo === 'insufficienza') {
-      const v = vv(lesione.valv), c = v && velocita(lesione.valv, lesione, fase).find(x => x.dir === -1);
-      if (c) { const e = Math.min(1, c.v / (lesione.valv === 'mitrale' ? 4 : lesione.valv === 'aortica' ? 3.5 : 2.2)), g = lesione.g;
-        out.push({ o: v.c, d: mul(flusso(v), -1), L: g.L * cm * (0.35 + 0.65 * e), w0: g.vc * cm, w1: (g.vc + g.L * 0.42) * cm, v: c.v, pisa: (0.25 + 0.9 * g.vc) * cm }); }
-    }
-    return out;
-  }
+  const flusso=v=>direzioneFlusso(G,v);
+  const getti=()=>gettiValvolari(G,valvoleAttuali,lesione,fase,contrazione(fase)*contr);
   function disegnaColore(c) {
     if(colorMask.width!==pm.width || colorMask.height!==pm.height){colorMask.width=pm.width;colorMask.height=pm.height;}
     const w=pm.width,h=pm.height;
@@ -1634,6 +1647,16 @@ function avvia() {
     const leaves=maskCtx.getImageData(0,0,w,h), wall=buf.slice();
     for(let i=0;i<wall.length;i++)if(leaves.data[4*i+3]>60)wall[i]=1;
     const jets=getti();
+    if(colore && consoleEco.colorPanel.open){
+      const visible=jets.filter(j=>root.EcoPW.interseca(j,P,0)).sort((a,b)=>Number(b.reverse)-Number(a.reverse)||b.v-a.v);
+      const j=visible[0],el=$('#ecoAngoloFlusso');
+      if(j){
+        const ray=norm(sub(add(j.o,mul(j.d,j.L*.5)),P.o)),cos=dot(ray,j.d);
+        const angle=Math.acos(Math.min(1,Math.abs(cos)))*180/Math.PI;
+        el.textContent=j.valve.charAt(0).toUpperCase()+j.valve.slice(1)+(j.reverse?' · rigurgito':' · flusso anterogrado')+
+          ' · angolo acuto fascio–getto '+Math.round(angle)+'° · componente assiale al centro '+Math.round(-100*j.v*cos)+' cm/s (modello).';
+      }else el.textContent='Nessun getto interseca il piano in questa fase.';
+    }
     lastColorLayer=colorRenderer.render(colorSettings,{P,ox,oy,S,W,H,w,h,wall,inside:sil,jets,phase:fase,dt:dtUltimo,caseKey:[idQuadro,lesione?.id,grado].join('/')});
     cx.save();if(coste && ombre)ritagliaFinestra(cx);
     if(colore){cx.imageSmoothingEnabled=false;cx.drawImage(lastColorLayer,0,0,W,H);}
@@ -2012,7 +2035,7 @@ function avvia() {
   const consoleEco=root.EcoConsole.collega(vista,{views:VISTE,settings:colorSettings,pose:poseUI,
     highlight(id){for(const m of M||[])if(m.oggetto)m.oggetto.material.emissive.setHex(names[id]?.test(m.nome)?0x278b71:0);sporco3d=true;},
     wire(on){for(const m of M||[])if(m.oggetto)m.oggetto.material.wireframe=on;sporco3d=true;},
-    regurgitation(regurg){if(!G || casoAvviato)return;$('#ecoViste [data-v="a4c"]').click();scegliLesione(regurg?'im':'');fermaFase(regurg?.18:.51);if(!colore)$('#ecoColor').click();},
+    regurgitation(regurg){if(!G || casoAvviato)return;$('#ecoViste [data-v="a4c"]').click();scegliLesione(regurg?'im':'');fermaFase(regurg ? .18 : .51);if(!colore)$('#ecoColor').click();},
     record(){if(!P || casoAvviato)return null;return {version:1,pose:acquisitionPose(),color:colore,settings:{...colorSettings}};},
     restore(v){
       if(!v || v.version!==1 || !v.pose || !archivio.ripristina(v.pose))return false;

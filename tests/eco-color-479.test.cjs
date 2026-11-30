@@ -37,3 +37,11 @@ test('La normale dell’anello rimane ortogonale al piano dopo una deformazione 
   const v={c:[0,0,0],r:1,n:[0,0,1]};const a=S.anelloAttuale(v,{},1,(_,p)=>[p[0],p[1],p[2]+.5*p[0]]);
   assert.ok(Math.abs(a.n[0]+.5*a.n[2])<1e-10);
 });
+
+test('Color: il segnale non riappare oltre una parete della fetta e la convergenza punta all’orifizio',()=>{
+  const jet={o:[2,2,0],d:[0,1,0],L:6,w0:2,w1:2,v:1,pisa:1.5},j=C.project(jet,P);
+  const wall=new Uint8Array(100),same=x=>x;
+  assert.equal(C.blocked(j,2,7,2.5,7.5,wall,10,10,same,same),false);
+  wall[4*10+2]=1;assert.equal(C.blocked(j,2,7,2.5,7.5,wall,10,10,same,same),true);
+  assert.ok(C.sample(j,2,1.2)<0);assert.equal(C.sample(j,2,.1),0);
+});

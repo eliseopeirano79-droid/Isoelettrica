@@ -21,10 +21,18 @@
   function project(j, p) {
     const rel=j.o.map((v,i)=>v-p.o[i]);
     return {x:dot(rel,p.u),y:dot(rel,p.d),z:dot(rel,p.n),u:dot(j.d,p.u),d:dot(j.d,p.d),
-      n:dot(j.d,p.n),length:j.L,r0:j.w0/2,r1:j.w1/2,v:j.v};
+      n:dot(j.d,p.n),length:j.L,r0:j.w0/2,r1:j.w1/2,v:j.v,pisa:j.pisa||0};
   }
   function sample(j,x,y) {
     const dx=x-j.x,dy=y-j.y,ax=dx*j.u+dy*j.d-j.z*j.n;
+    if(ax<0 && j.pisa){
+      // Convergenza emisferica ridotta: velocità radiale verso l’orifizio,
+      // attenuata con l’inverso del quadrato della distanza.
+      const radius=Math.hypot(dx,dy,j.z),depth=Math.hypot(x,y);
+      if(!depth || !radius || radius>=j.pisa)return 0;
+      const speed=j.v*Math.min(1,j.r0*j.r0/(radius*radius))*(1-radius/j.pisa);
+      return speed*(dx*x+dy*y)/(radius*depth);
+    }
     if (ax<0 || ax>j.length) return 0;
     const r=j.r0+(j.r1-j.r0)*ax/j.length;
     const dist2=Math.max(0,dx*dx+dy*dy+j.z*j.z-ax*ax);
@@ -41,6 +49,21 @@
     const w=s.width/100,h=s.height/100,x=clamp(s.x/100-w/2,0,1-w),y=clamp(s.y/100-h/2,0,1-h);
     return {x,y,w,h};
   }
+  // Per una linea di corrente che rimane nella fetta, una parete interposta
+  // interrompe il getto anche sul lato opposto. Per i getti che entrano
+  // obliquamente si controlla soltanto il tratto effettivamente nella fetta.
+  function blocked(j,u,d,px,py,wall,w,h,toX,toY){
+    const ax=(u-j.x)*j.u+(d-j.y)*j.d-j.z*j.n;
+    const maxR=Math.max(j.r0,j.r1,j.pisa), distance=Math.abs(j.z);
+    const fraction=distance>maxR && Math.abs(ax*j.n)>1e-8?Math.min(1,(distance-maxR)/Math.abs(ax*j.n)):0;
+    const startX=toX(j.x)+(px-toX(j.x))*fraction,startY=toY(j.y)+(py-toY(j.y))*fraction;
+    const dx=px-startX,dy=py-startY,steps=Math.ceil(Math.max(Math.abs(dx),Math.abs(dy)));
+    for(let n=1;n<steps;n++){
+      const x=Math.floor(startX+dx*n/steps),y=Math.floor(startY+dy*n/steps);
+      if(x>=0&&y>=0&&x<w&&y<h&&wall[y*w+x])return true;
+    }
+    return false;
+  }
   function crea() {
     const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
     let im, previous, field, lastPlane, lastPhase, lastKey;
@@ -55,8 +78,9 @@
       const retention=phase===lastPhase && P===lastPlane && key===lastKey ? 0 : s.persistence ? Math.exp(-dt/(.0018*s.persistence)) : 0;
       lastKey=key;lastPlane=P;lastPhase=phase;field.fill(0);im.data.fill(0);
       const sx=W/w, sy=H/h;
+      const toX=x=>(ox+x*S)/sx,toY=y=>(oy+y*S)/sy;
       for (const jet of jets) {
-        const j=project(jet,P),r=Math.max(j.r0,j.r1);
+        const j=project(jet,P),r=Math.max(j.r0,j.r1,j.pisa);
         const endX=j.x+j.u*j.length,endY=j.y+j.d*j.length;
         const x0=Math.max(0,Math.ceil(roi.x*w-.5),Math.floor((ox+(Math.min(j.x,endX)-r)*S)/sx));
         const y0=Math.max(0,Math.ceil(roi.y*h-.5),Math.floor((oy+(Math.min(j.y,endY)-r)*S)/sy));
@@ -67,7 +91,7 @@
           const u=((x+.5)*sx-ox)/S,d=((y+.5)*sy-oy)/S;
           if(d<=0 || Math.abs(u)>d || u*u+d*d>P.prof*P.prof)continue;
           const v=sample(j,u,d);
-          if(Math.abs(v)>Math.abs(field[i]))field[i]=v;
+          if(Math.abs(v)>Math.abs(field[i]) && !blocked(j,u,d,x+.5,y+.5,wall,w,h,toX,toY))field[i]=v;
         }
       }
       for(let i=0;i<field.length;i++) {
@@ -83,5 +107,5 @@
     }
     return {render};
   }
-  return {defaults,bounds,wrap,rgb,box,project,sample,crea};
+  return {defaults,bounds,wrap,rgb,box,project,sample,blocked,crea};
 });

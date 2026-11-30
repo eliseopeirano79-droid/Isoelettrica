@@ -173,6 +173,15 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
             assert.equal(await js("return ISO_ECO.stato().fan"),-6);
             await js("document.querySelector('button[data-mode=guida]').click()");
             assert.ok(await js("return document.querySelectorAll('#ecoAcquisizioni figure').length>0"));
+            if(process.env.ECO_COMPARE_HTML){
+              await js("ISO_ECO.vista('a4c');document.getElementById('ecoZero').click();");
+              for(const angle of [0,-2,-4,-6,-8,-10,-12]){
+                await js("for(const [id,value] of [['ecoFan',arguments[0]],['ecoCine',510]]){const e=document.getElementById(id);e.value=value;e.dispatchEvent(new Event('input'));}",angle);
+                await frame();
+                const image=await js("const c=document.createElement('canvas');c.width=420;c.height=269;c.getContext('2d').drawImage(document.getElementById('ecoTela'),0,0,420,269);return c.toDataURL('image/jpeg',.67).split(',')[1]");
+                console.log('ECO479_CINE_'+Math.abs(angle)+' '+image);
+              }
+            }
           }
         }
       }
