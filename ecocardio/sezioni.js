@@ -148,6 +148,48 @@
       .map(a=>{const inner=[];function visit(n){for(const child of n.children){inner.push(child.ch);visit(child);}}visit(a);return {outer:a.ch,inner};});
   }
   // Griglia nel piano immagine. Gli estremi coincidenti alle giunzioni sono leciti.
+  // Livello 0 = indeterminato, 1 = tessuto, -1 = spazio libero, 2 = spazio
+  // libero racchiuso da due interfacce dello stesso organo lungo entrambi gli assi.
+  function scansioni(w,h){
+    const rows=Array.from({length:h},()=>[]),cols=Array.from({length:w},()=>[]);
+    function inserisci(lines,p,q,a,b,sign,owner){
+      if(p===q)return;
+      const lo=Math.max(0,Math.ceil(Math.min(p,q)-.5)),end=Math.min(lines.length,Math.ceil(Math.max(p,q)-.5));
+      for(let i=lo;i<end;i++)lines[i].push([a+(b-a)*(i+.5-p)/(q-p),sign,owner]);
+    }
+    function aggiungi(x,y,u,v,owner){
+      inserisci(rows,y,v,x,u,Math.sign(v-y),owner);
+      inserisci(cols,x,u,y,v,Math.sign(x-u),owner);
+    }
+    function leggi(lines,limit,write){
+      for(let line=0;line<lines.length;line++){
+        const events=lines[line];events.sort((a,b)=>a[0]-b[0]);let last=null;
+        for(let j=0;j<events.length;){
+          const e=events[j++];let sign=e[1],id=e[2];
+          // Superfici coincidenti, cuspidi tangenti e cuciture non forzano una parità.
+          while(j<events.length && events[j][0]-e[0]<.015){const q=events[j++];if(q[1]!==sign)sign=0;if(q[2]!==id)id=0;}
+          if(last && sign && last[1]===-sign){
+            const kind=sign>0?1:-1,owner=kind<0 && id===last[2]?id:0;
+            const lo=Math.max(0,Math.ceil(last[0]-.5)),end=Math.min(limit,Math.ceil(e[0]-.5));
+            for(let n=lo;n<end;n++)write(line,n,kind,owner);
+          }
+          last=[e[0],sign,id];
+        }
+      }
+    }
+    function applica(mask){
+      const result=new Int8Array(w*h),ownerX=new Uint16Array(w*h);
+      leggi(rows,w,(y,x,kind,owner)=>{const i=y*w+x;result[i]=kind;ownerX[i]=owner;});
+      leggi(cols,h,(x,y,kind,owner)=>{
+        const i=y*w+x,other=result[i];
+        if(other && other!==kind){result[i]=0;return;}
+        result[i]=kind<0 && owner && owner===ownerX[i]?2:kind;
+      });
+      for(let i=0;i<result.length;i++)if(result[i])mask[i]=result[i]===1?1:0;
+      return result;
+    }
+    return {aggiungi,applica};
+  }
   function incrociPropri(paths,cellSize=12){
     const cells=new Map(),events=[];
     for(const points of paths)for(let i=1;i<points.length;i++){
@@ -189,5 +231,5 @@
     const bin=Math.min(ombre.length-1,Math.floor((ang+mezzo)/(2*mezzo)*ombre.length));
     return r<=ombre[bin];
   }
-  return {movimento,lembi,animaLembo,incrociPropri,paretiAnnidate,regioniParete,anelloAttuale,visibile};
+  return {scansioni,movimento,lembi,animaLembo,incrociPropri,paretiAnnidate,regioniParete,anelloAttuale,visibile};
 });

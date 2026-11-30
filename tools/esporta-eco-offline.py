@@ -8,10 +8,9 @@ root = Path(__file__).resolve().parents[1]
 dest = Path(sys.argv[1])
 shell = """<!doctype html><html lang="it"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Isoelettrica · Laboratorio Eco 47.9</title><style>
-:root{color-scheme:dark;--panel:#17212b;--bg:#0a1016;--fg:#e9eef2;--line:#394651;--muted:#adbdc6;--accent:#b7e6cf}
-*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui}button,select{font:inherit;cursor:pointer;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px}.btn.on{background:#285446}#v-eco{height:100dvh}a{color:#9ee2cc}
-""" + (root/'eco.css').read_text() + '</style><section id="v-eco" class="view on" aria-label="Laboratorio Eco"></section>'
+<title>Isoelettrica · Laboratorio Eco 47.9.1</title><style>
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui}button,select{font:inherit;cursor:pointer;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px}.btn.on{background:var(--accent);color:var(--ui-on-accent)}#v-eco{height:100dvh}a{color:var(--accent)}
+""" + '\n'.join((root/name).read_text() for name in ('atlas-theme.css','ui-surface.css','eco.css')) + '</style><section id="v-eco" class="view on" aria-label="Laboratorio Eco"></section>'
 def inline(source):
     return '<script>' + re.sub(r'</script', r'<\\/script', source, flags=re.I) + '</script>\n'
 

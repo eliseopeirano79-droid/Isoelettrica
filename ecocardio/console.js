@@ -13,8 +13,28 @@
     const $=s=>panel.querySelector(s), node=(tag,cls,txt)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(txt)el.textContent=txt;return el;};
     const details=(title,cls='')=>{const d=node('details','eco-fold '+cls);d.append(node('summary','',title));return d;};
     const header=node('header','eco-header');
-    header.innerHTML='<div class="eco-heading"><span class="eco-pulse" aria-hidden="true">∿</span><h2>Laboratorio Eco</h2></div><div class="eco-mode" aria-label="Modalità"><button type="button" data-mode="guida" aria-pressed="true">Guidata</button><button type="button" data-mode="avanzata" aria-pressed="false">Avanzata</button></div><button type="button" id="ecoImmersiva" aria-pressed="false" title="Schermo intero">⛶ <span>Schermo intero</span></button>';
+    header.innerHTML='<div class="eco-heading"><h2>Laboratorio Eco</h2></div><div class="eco-mode" aria-label="Modalità"><button type="button" data-mode="guida" aria-pressed="true">Guidata</button><button type="button" data-mode="avanzata" aria-pressed="false">Avanzata</button></div><button type="button" id="ecoImmersiva" aria-pressed="false" title="Schermo intero">⛶ <span>Schermo intero</span></button>';
     panel.prepend(header);panel.dataset.mode='guida';
+    if(!document.getElementById('themeBtn')){
+      const doc=document.documentElement;
+      let host=null;
+      try{if(window.parent!==window)host=window.parent.document.documentElement;}catch{}
+      if(host){
+        const sync=()=>{doc.dataset.theme=host.dataset.theme || getComputedStyle(host).colorScheme;};
+        sync();new MutationObserver(sync).observe(host,{attributes:true,attributeFilter:['data-theme']});
+      }else{
+        const media=window.matchMedia('(prefers-color-scheme: dark)');
+        let choice;
+        try{choice=localStorage.getItem('isoelettrica.eco.tema') || JSON.parse(localStorage.getItem('isoelettrica.v1') || '{}').theme;}catch{}
+        const theme=node('button');theme.type='button';theme.id='ecoTema';
+        function apply(){
+          const dark=choice==='dark' || (choice!=='light' && media.matches);
+          doc.dataset.theme=dark?'dark':'light';theme.textContent=dark?'Tema chiaro':'Tema scuro';
+        }
+        theme.onclick=()=>{choice=doc.dataset.theme==='dark'?'light':'dark';apply();try{localStorage.setItem('isoelettrica.eco.tema',choice);}catch{}};
+        header.append(theme);media.addEventListener('change',apply);apply();
+      }
+    }
     const main=$('.eco-main'), controls=$('.eco-pannello'), side=$('.eco-3dpane');
     const bar=node('div','eco-toolbar'), view=node('select');
     view.id='ecoVistaAttiva';view.setAttribute('data-native','');view.setAttribute('aria-label','Proiezione ecocardiografica');

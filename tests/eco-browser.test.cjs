@@ -153,9 +153,14 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
       if(mode==='3d'){
         await js("document.getElementById('ecoImmersiva').click();");await frame();
         assert.equal(await js("return document.getElementById('ecoImmersiva').getAttribute('aria-pressed')"),'true');
-        if(process.env.ECO_COMPARE_HTML){
-          const photo=await api('/goog/cdp/execute','POST',{cmd:'Page.captureScreenshot',params:{format:'jpeg',quality:54}});
-          console.log('ECO479_CONSOLE_JPEG '+photo.data);
+        for(let i=0;i<2;i++){
+          await js("document.getElementById('ecoTema').click()");await frame();
+          const t=await js("const root=document.documentElement,header=document.querySelector('.eco-header');return [root.dataset.theme,getComputedStyle(header).backgroundColor]");
+          assert.equal(t[1],t[0]==='light'?'rgb(248, 251, 247)':'rgb(20, 32, 41)');
+          if(process.env.ECO_COMPARE_HTML){
+            const photo=await api('/goog/cdp/execute','POST',{cmd:'Page.captureScreenshot',params:{format:'jpeg',quality:60}});
+            for(let j=0;j<photo.data.length;j+=16000)console.log('ECO_TEMA '+t[0]+' '+j+' '+photo.data.slice(j,j+16000));
+          }
         }
         await js("document.getElementById('ecoImmersiva').click();document.getElementById('ecoDiagnostica').open=true;document.getElementById('ecoAuditBordi').click();");await frame();
         assert.match(await js("return document.getElementById('ecoDiagEsito').textContent"),/incroci interni/);

@@ -15,7 +15,13 @@ async function sweep({api,js,frame},views){
     for(const [row,[label,tool,dx,dy]] of gestures.entries()){
       await js("const q=id=>document.getElementById(id);q('ecoZero').click();q('ecoManovra').value=arguments[0];q('ecoManovra').dispatchEvent(new Event('change'));q('ecoCine').value=arguments[1];q('ecoCine').dispatchEvent(new Event('input'));",tool,row%2===0?510:180);
       await frame();
-      const start=await js("const b=document.getElementById('eco3d').getBoundingClientRect(),p=ISO_ECO._sonda();return p.map((v,i)=>Math.round(Math.max((i?b.top:b.left)+85,Math.min(v,(i?b.bottom:b.right)-85))))");
+      const start=await js(`const canvas=document.getElementById('eco3d'),b=canvas.getBoundingClientRect(),p=ISO_ECO._sonda();
+        const clamp=(v,min,max)=>Math.round(Math.max(min,Math.min(v,max)));
+        for(const offset of [0,32,-32,64,-64,96,-96]){
+          const x=clamp(p[0],b.left+80,b.right-80),y=clamp(p[1]+offset,b.top+80,b.bottom-80);
+          if(document.elementFromPoint(x,y)===canvas)return [x,y];
+        }
+        throw Error('Superficie della sonda coperta dai comandi');`);
       const position=t=>move(start[0]+Math.round(dx*t),start[1]+Math.round(dy*t));
       // La 47.9 iniziale espone l’inclinazione combinata solo sulla coda della sonda.
       // Per confrontare entrambi i motori con gesti selezionabili, componi due prese.
@@ -33,7 +39,7 @@ async function sweep({api,js,frame},views){
         const v=await js(`const e=document.getElementById('ecoTela'),g=framesSonda.getContext('2d'),x=arguments[0]*210,y=arguments[1]*128;
           g.drawImage(e,x,y,210,110);g.fillStyle='#112327';g.fillRect(x,y+110,210,18);
           g.fillStyle='#ebf1ed';g.font='12px Arial';g.fillText(arguments[2]+'  '+arguments[3],x+5,y+123);
-          const s=ISO_ECO.stato();return [s.rot,s.fan,s.incl,...ISO_ECO._geo().mi.slice(0,2)].map(v=>Math.round(v*100)/100);`,col,row,label,t);
+          const s=ISO_ECO.stato();return [s.rot,s.fan,s.incl,...ISO_ECO._geo().contattoCm].map(v=>Math.round(v*100)/100);`,col,row,label,t);
         traces.push(v);
       }
       if(!combined){await actions([position(0),{type:'pointerUp',button:0}]);await frame();}

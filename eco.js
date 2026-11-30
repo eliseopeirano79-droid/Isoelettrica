@@ -29,7 +29,7 @@ function salda(pos, idx) {
   return { pos: new Float32Array(P), tri, nv: n };
 }
 /* Sezione di una mesh con il piano per o di normale nrm. Restituisce le catene di punti 3D: { p: Float32Array, chiusa }. */
-function taglia(m, o, nrm, grezzo) {
+function taglia(m, o, nrm, grezzo, interfacce) {
   const pos = m.pos, tri = m.tri, nv = m.nv, EPS = 1e-9;
   if (!o.every(Number.isFinite) || !nrm.every(Number.isFinite) || Math.hypot(...nrm) < EPS) return [];
   const d = m._d instanceof Float64Array && m._d.length === nv ? m._d : (m._d = new Float64Array(nv));
@@ -76,7 +76,20 @@ function taglia(m, o, nrm, grezzo) {
       if (Math.abs(d[v]) <= EPS) { const i = vertice(v); if (!hits.includes(i)) hits.push(i); }
       if (d[u] > EPS && d[v] < -EPS || d[u] < -EPS && d[v] > EPS) { const i = punto(u, v); if (!hits.includes(i)) hits.push(i); }
     }
-    if (hits.length === 2) lega(hits[0], hits[1]);
+    if (hits.length === 2) {
+      let [i,j]=hits;
+      if(interfacce && i!==j){
+        // Verso della faccia dell’atlante. Nelle coordinate (marker, profondità)
+        // la normale uscente è a destra della tangente del segmento.
+        const abx=pos[b*3]-pos[a*3],aby=pos[b*3+1]-pos[a*3+1],abz=pos[b*3+2]-pos[a*3+2];
+        const acx=pos[c*3]-pos[a*3],acy=pos[c*3+1]-pos[a*3+1],acz=pos[c*3+2]-pos[a*3+2];
+        const nx=aby*acz-abz*acy,ny=abz*acx-abx*acz,nz=abx*acy-aby*acx;
+        const dx=X[j*3]-X[i*3],dy=X[j*3+1]-X[i*3+1],dz=X[j*3+2]-X[i*3+2];
+        const verso=dx*(ny*nrm[2]-nz*nrm[1])+dy*(nz*nrm[0]-nx*nrm[2])+dz*(nx*nrm[1]-ny*nrm[0]);
+        if(verso){if(verso<0)[i,j]=[j,i];interfacce.push(X[i*3],X[i*3+1],X[i*3+2],X[j*3],X[j*3+1],X[j*3+2]);}
+      }
+      lega(hits[0],hits[1]);
+    }
   }
   for (const e of coplanari.values()) if (e.quante === 1) lega(vertice(e.u), vertice(e.v));
   /* Si percorrono gli archi, non i soli vertici: un nodo con tre o più rami non deve
@@ -525,7 +538,13 @@ function piano(G, id) {
     const d=norm(sub(Tr.hc,o)),u=norm(orto(skin.u,d));
     return {o,d,u,prof:skin.prof};
   }
-  return sullaPelle(Tr, P, (id[0] === 'a' ? 16 : 15) * Tr.cm);
+  const skin=sullaPelle(Tr, P, (id[0] === 'a' ? 16 : 15) * Tr.cm);
+  if(id==='a4c'){
+    const A=assi(G),middle=sub(mul(add(A.mi,A.tr),.5),skin.o);
+    const steer=.55*Math.atan2(dot(middle,skin.u),dot(middle,skin.d));
+    return orienta3(skin,0,0,steer);
+  }
+  return skin;
 }
 /* Punti di repere dell'ecografista: apice endocardico, centro della mitrale, della tricuspide e dell'aorta.
    L'asse lungo del ventricolo sinistro è la linea apice–mitrale. */
@@ -852,9 +871,9 @@ function avvia() {
         '<div class="eco-bmode-comandi"><label>Immagine <select id="ecoMotore"><option value="classico">B-mode classico</option><option value="nuovo">Nuovo B-mode sperimentale</option></select></label><span id="ecoMotoreStato" role="status">Canvas 2D</span></div>' +
         '<details class="eco-bmode-avanzati"><summary>Formazione dell’immagine</summary><p>Il nuovo B-mode lega la grana al tessuto e applica una risposta impulsiva ridotta. La geometria resta quella attuale; non è ancora una simulazione acustica volumetrica completa.</p><div class="eco-ctl"><label>Gamma dinamica <output id="ecoDbV">60 dB</output><input id="ecoDb" type="range" min="40" max="80" value="60"></label><label>Fuoco <output id="ecoFuocoV">10 cm</output><input id="ecoFuoco" type="range" min="2" max="24" value="10"></label></div><label class="eco-bmode-check"><input id="ecoRiverbero" type="checkbox" checked> Riverbero di campo vicino (modello)</label><div class="eco-tgc">' + Array.from({length:8}, (_, i) => '<label>TGC ' + (i+1) + '<input type="range" class="ecoTgc" aria-label="Correzione TGC zona ' + (i+1) + ' in dB" min="-12" max="12" value="0"></label>').join('') + '</div><p class="eco-fonte">TGC: compensazione automatica più correzione per otto zone. Parametri acustici del modello e diffusori: <a href="https://field-ii.dk/program_code/matlab_8.20/m_files/users_guide.pdf" target="_blank" rel="noopener">Jensen, Field II user’s guide, 2014</a>. Implementazione semplificata originale, non Field II.</p></details>' +
         '<div class="eco-ctl">' +
-        '<label>Ruota <output id="ecoRotV">0°</output><input type="range" id="ecoRot" min="-180" max="180" value="0" step="1"></label>' +
-        '<label>Ventaglio <output id="ecoFanV">0°</output><input type="range" id="ecoFan" min="-45" max="45" value="0" step="1"></label>' +
-        '<label>Bascula <output id="ecoIncV">0°</output><input type="range" id="ecoInc" min="-45" max="45" value="0" step="1"></label>' +
+        '<label>Ruota <output id="ecoRotV">0°</output><input type="range" id="ecoRot" min="-180" max="180" value="0" step="0.1"></label>' +
+        '<label>Ventaglio <output id="ecoFanV">0°</output><input type="range" id="ecoFan" min="-45" max="45" value="0" step="0.1"></label>' +
+        '<label>Bascula <output id="ecoIncV">0°</output><input type="range" id="ecoInc" min="-45" max="45" value="0" step="0.1"></label>' +
         '<label>Profondità <output id="ecoProfV">auto</output><input type="range" id="ecoProf" min="8" max="24" value="16" step="1"></label>' +
         '</div>' +
         '<div class="eco-viste" id="ecoViste">' + FINESTRE.map(([n, ids]) => '<div class="eco-fin"><span>' + esc(n) + '</span><div>' + ids.map(id => { const v = VISTE.find(x => x.id === id); return '<button data-v="' + id + '">' + esc(v.breve) + '</button>'; }).join('') + '</div></div>').join('') + '<button id="ecoPassaggio" type="button">Dalla quattro alla cinque camere</button></div>' +
@@ -880,10 +899,10 @@ function avvia() {
 
   const tela = $('#ecoTela'), cx = tela.getContext('2d'), stato = $('#ecoStato');
   const masc = document.createElement('canvas'), mx = masc.getContext('2d');
-  let W = 0, H = 0, S = 1, ox = 0, oy = 0, grana = [], sfondo = null;
+  let W = 0, H = 0, S = 1, ox = 0, oy = 0, grana = null, immagineGrana = null;
   let M = null, G = null, V = [], P = null, sfoc = null, ossaM = [], scheletroM = [], fegatoM = [], taglioFegato = [], posEt = [], profUtente = 0, guadagno = 0, coste = true, calibro = false, misure = [], mmodo = false, mmAng = 0, sezione = [], idVista = 'a4c', rot = 0, incl = 0, fan = 0, posa = null, bersP = null, mosso = false, fantasma = true, esercizio = false, sporcoP = false, sondaG = null, lesione = null, grado = 'moderata', colore = false, doppler = false, fc = 70, contr = 1, etichette = true, pausa = false;
   let casoAvviato = false, passaggioApicale = false, allineata = false;
-  let fase = 0, ultimo = 0, attiva = false, raf = 0, quadro = 0, sporco3d = true, idQuadro = 'normale';
+  let fase = 0, ultimo = 0, attiva = false, raf = 0, sporco3d = true, idQuadro = 'normale';
   let profonditaAuto = null;
   let local2d = null, bmode = null, nuovoBmode = false, gammaDb = 60, fuoco = 10, riverbero = true;
   const tgc = new Float32Array(8);
@@ -919,23 +938,45 @@ function avvia() {
     mosso = true; sporcoP = true;
   }
 
-  /* ----- tessitura a grana d'arco, come lo speckle di una sonda settoriale ----- */
-  function casuale(i, j, k) { let h = (i * 374761393 + j * 668265263 + k * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
-  function creaGrana() {
-    grana = []; const w = Math.ceil(W / 2), h = Math.ceil(H / 2), ax = ox / 2, ay = oy / 2;
-    for (let k = 0; k < 4; k++) {
-      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), im = g.createImageData(w, h), D = im.data;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const dx = x - ax, dy = y - ay, r = Math.hypot(dx, dy), th = Math.atan2(dx, dy);
-        const a = casuale(Math.floor(r / 1.25), Math.floor(th * (r + 30) / 3.4), k), b = casuale(Math.floor(r / 2.6), Math.floor(th * (r + 30) / 7), k + 7);
-        const v = Math.min(255, 255 * (0.30 + 0.85 * Math.pow(a, 0.75) * (0.6 + 0.4 * b))), i = (y * w + x) * 4;
-        D[i] = D[i + 1] = D[i + 2] = v; D[i + 3] = 255;
+  const rumoreMateriale=root.ISO_ECO_BMODE_CORE.tramaCoerente();
+  function creaGrana(){
+    if(!grana)grana=document.createElement('canvas');
+    grana.width=Math.ceil(W/2);grana.height=Math.ceil(H/2);
+    immagineGrana=grana.getContext('2d').createImageData(grana.width,grana.height);
+  }
+  function tessitura(c){
+    const w=grana.width,h=grana.height,data=immagineGrana.data;
+    const freq=6/G.Tr.cm,dx=2/S,passo=8;
+    // Inversione locale del moto agli estremi di piccoli intervalli. I diffusori
+    // tra questi punti sono interpolati nella stessa base anatomica 3D.
+    const origine=[0,0,0],materiale=[0,0,0],f=[0,0,0];
+    function campione(x,y){
+      for(let k=0;k<3;k++)origine[k]=P.o[k]+P.d[k]*y+P.u[k]*x;
+      for(let k=0;k<3;k++)materiale[k]=origine[k];
+      if(c || G.q.dil)for(let j=0;j<4;j++){
+        deforma(G,materiale,c,f);for(let k=0;k<3;k++)materiale[k]+=origine[k]-f[k];
       }
-      g.putImageData(im, 0, 0); grana.push(c);
+      return materiale.map(v=>v*freq);
     }
-    sfondo = document.createElement('canvas'); sfondo.width = w; sfondo.height = h; const g = sfondo.getContext('2d'), im = g.createImageData(w, h), D = im.data;
-    for (let i = 0; i < w * h; i++) { const v = 10 + 26 * Math.pow(casuale(i % w, (i / w) | 0, 99), 3); D[i * 4] = D[i * 4 + 1] = D[i * 4 + 2] = v; D[i * 4 + 3] = 255; }
-    g.putImageData(im, 0, 0);
+    for(let y=0;y<h;y++){
+      const d=(2*y+1-oy)/S;
+      if(d<=0 || d>P.prof)continue;
+      const extent=Math.min(d,Math.sqrt(Math.max(0,P.prof*P.prof-d*d)));
+      const left=Math.max(0,Math.floor((ox-extent*S)/2)-1),end=Math.min(w,Math.ceil((ox+extent*S)/2)+1);
+      let start=campione((2*left+1-ox)/S,d);
+      for(let x=left;x<end;x+=passo){
+        const n=Math.min(passo,end-x),next=campione((2*x+1-ox)/S+n*dx,d);
+        const vx=(next[0]-start[0])/n,vy=(next[1]-start[1])/n,vz=(next[2]-start[2])/n;
+        for(let j=0;j<n;j++){
+          const a=start[0]+j*vx,b=start[1]+j*vy,z=start[2]+j*vz;
+          const amp=.67*rumoreMateriale(a,b,z)+.33*rumoreMateriale(a*2.31+8,b*2.31+5,z*2.31-7);
+          const i=4*(y*w+x+j);data[i]=data[i+1]=data[i+2]=Math.max(36,Math.min(255,1.48*amp-5));data[i+3]=255;
+        }
+        start=next;
+      }
+    }
+    grana.getContext('2d').putImageData(immagineGrana,0,0);
+    return grana;
   }
   function misura() {
     const box = tela.getBoundingClientRect(), dpr = Math.min(root.devicePixelRatio || 1, 1.5,1440/Math.max(1,box.width),900/Math.max(1,box.height));
@@ -967,8 +1008,9 @@ function avvia() {
         mesh.attributo3d.needsUpdate = true;
       }
       if (!facce.length) continue;
-      const catene = taglia({pos:attuale.pos,tri:facce,nv:mesh.nv},P.o,P.n);
-      if (catene.length) sezione.push({tipo:mesh.tipo,nome:mesh.nome,catene,
+      const confini=['mio','atrio','vaso'].includes(mesh.tipo) ? [] : null;
+      const catene = taglia({pos:attuale.pos,tri:facce,nv:mesh.nv},P.o,P.n,false,confini);
+      if (catene.length) sezione.push({tipo:mesh.tipo,nome:mesh.nome,catene,confini,
         pareti:mesh.tipo==='mio' ? sezioni.paretiAnnidate(catene,P) : []});
     }
     // I bordi dell’atlante appartengono a mesh diverse agli osti. Ricomponi solo
@@ -1007,7 +1049,7 @@ function avvia() {
     const D = Math.PI / 180; if (!posa) posa = piano(G, idVista); if (!bersP) bersP = piano(G, idVista);
     P = orienta3(posa, rot * D, fan * D, incl * D); if (profUtente) P.prof = profUtente * G.Tr.cm;
     taglioFegato = fegatoM.flatMap(m => taglia(m, P.o, P.n).filter(ch => ch.chiusa));
-    preparaTaglio(); aggiornaTessuti(0);
+    preparaTaglio(); aggiornaTessuti(profonditaAuto === null && !profUtente ? 0 : contrazione(fase)*contr);
     if (!profUtente) {
       if (profonditaAuto === null) profonditaAuto = profonditaSezione(sezione, P, G, MEZZO, true);
       P.prof = profonditaAuto * G.Tr.cm;
@@ -1185,12 +1227,16 @@ function avvia() {
       if (!sfoc) { sfoc = document.createElement('canvas'); }
       const sw = Math.max(8, Math.round(masc.width / 4)), sh = Math.max(8, Math.round(masc.height / 4)); if (sfoc.width !== sw || sfoc.height !== sh) { sfoc.width = sw; sfoc.height = sh; }
       const sg = sfoc.getContext('2d'); sg.imageSmoothingEnabled = true; sg.drawImage(masc, 0, 0, sw, sh);
-      cx.save(); cx.beginPath(); cx.arc(ox, oy, P.prof * S * 1.05, 0, 2 * Math.PI); cx.arc(ox, oy, P.prof * S * 0.45, 0, 2 * Math.PI, true); cx.clip('evenodd');
+      const radius=P.prof*S*sw/W, x=ox*sw/W,y=oy*sh/H;
+      const blend=sg.createRadialGradient(x,y,0,x,y,radius);
+      blend.addColorStop(0,'transparent');blend.addColorStop(.35,'transparent');blend.addColorStop(1,'#fff');
+      sg.globalCompositeOperation='destination-in';sg.fillStyle=blend;sg.fillRect(0,0,sw,sh);sg.globalCompositeOperation='source-over';
+      cx.save();
       cx.globalAlpha = 0.55; cx.drawImage(sfoc, 0, 0, W, H); cx.globalAlpha = 1; cx.restore();
     }
-    cx.globalCompositeOperation = 'multiply'; cx.drawImage(grana[(quadro >> 1) & 3], 0, 0, W, H);
+    cx.globalCompositeOperation = 'multiply'; cx.drawImage(tessitura(c), 0, 0, W, H);
     const gr = cx.createRadialGradient(ox, oy, 0, ox, oy, P.prof * S); gr.addColorStop(0, '#fff'); gr.addColorStop(0.5, '#e2e2e2'); gr.addColorStop(1, '#9a9a9a'); cx.fillStyle = gr; cx.fillRect(0, 0, W, H);
-    cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = 0.55; cx.drawImage(sfondo, ((quadro * 7) % 9) - 4, ((quadro * 5) % 7) - 3, W + 8, H + 6); cx.globalAlpha = 1;
+    cx.globalCompositeOperation = 'source-over';
     const vic = cx.createRadialGradient(ox, oy, 0, ox, oy, 26); vic.addColorStop(0, 'rgba(230,230,230,.9)'); vic.addColorStop(1, 'rgba(230,230,230,0)'); cx.fillStyle = vic; cx.fillRect(ox - 30, oy - 4, 60, 34);
     if (guadagno < 0) { cx.fillStyle = 'rgba(0,0,0,' + (-guadagno / 13) + ')'; cx.fillRect(0, 0, W, H); }
     }
@@ -1293,6 +1339,19 @@ function avvia() {
       const solid=px2.getImageData(0,0,w,h).data;
       for(let i=0;i<n;i++){const value=solid[4*i];if(value>=126)buf[i]=value>=192?1:0;}
     }
+    // Le superfici aperte agli osti restano utilizzabili. Due interfacce opposte
+    // delimitano il materiale lungo la riga o la colonna anche senza un loop chiuso.
+    const scans=sezioni.scansioni(w,h);
+    let owner=0;
+    for(const part of sezione){
+      if(!part.confini)continue;owner++;
+      const v=part.confini;
+      for(let j=0;j<v.length;j+=6){
+        const a=sc3(v.slice(j,j+3)),b=sc3(v.slice(j+3,j+6));
+        scans.aggiungi(a[0]*k,a[1]*k,b[0]*k,b[1]*k,owner);
+      }
+    }
+    const classificazione=scans.applica(buf);
     /* muscoli papillari a parte: riempiti dove la sezione è chiusa, senza la chiusura che li salderebbe alla parete */
     px2.fillStyle = '#000'; px2.fillRect(0, 0, w, h); px2.fillStyle = '#fff'; px2.strokeStyle = '#fff'; px2.lineWidth = 1.5;
     for (const s of sezione) if (s.tipo === 'pap') for (const cat of s.catene) { px2.beginPath(); traccia(px2, cat, c, k); if (cat.chiusa) px2.fill(); else px2.stroke(); }
@@ -1312,6 +1371,7 @@ function avvia() {
     }
     /* sagoma del cuore (chiusura ampia: riempie le cavità), poi pericardio a distanza «versamento» */
     sil.set(buf); const Rb = Math.round(0.3 * G.L * S * k); dilatazione(sil, w, h, Rb); erosione(sil, w, h, Rb);
+    for(let i=0;i<n;i++)if(classificazione[i]===2)sil[i]=1;
     const e = Math.round((Q.vers || 0) / 10 * cmK), t = Math.max(1, Math.round(0.22 * cmK));
     per.set(sil); dilatazione(per, w, h, e + t); if (e > 0) dilatazione(sil, w, h, e);
     /* livelli d'eco: bordo del miocardio più brillante (interfaccia sangue-tessuto), miocardio, pericardio,
@@ -1402,6 +1462,19 @@ function avvia() {
     /* maniglie: la presa scivola sulla cute, l'anello ruota, la coda inclina; fuori dalla sonda si gira la vista */
     const rc = new T.Raycaster(), ndc = new T.Vector2(), punti = new Map(); let modo = null, ult = null, dist0 = 0, r0 = 0, presaAng = null, scarto = [0,0], inizioCute = null, posaIniziale=null;
     const raggioDa = (e, offset = [0,0]) => { const b = c.getBoundingClientRect(); ndc.set((e.clientX + offset[0] - b.left) / b.width * 2 - 1, -((e.clientY + offset[1] - b.top) / b.height) * 2 + 1); rc.setFromCamera(ndc, cam); return rc.ray; };
+    // Al margine del profilo la semiretta può mancare il torace. Continua
+    // sul piano tangente del contatto iniziale, poi riproietta sulla cute.
+    function cutePuntata(ray,base){
+      const ro=ray.origin.toArray(),rd=ray.direction.toArray();
+      const hit=suPelle(G.Tr,ro,rd);
+      if(hit)return hit;
+      const T=G.Tr,n=normalePelle(T,base),den=dot(n,rd);
+      if(Math.abs(den)<.08)return null;
+      const dist=dot(n,sub(base,ro))/den;
+      if(dist<0)return null;
+      const near=add(ro,mul(rd,dist)),angle=Math.atan2((near[0]-T.x0)/T.a,(near[2]-T.zc)/T.b);
+      return [T.x0+T.a*Math.sin(angle),Math.max(T.basso,Math.min(T.giugulo+2*T.cm,near[1])),T.zc+T.b*Math.cos(angle)];
+    }
     const colpisci = e => {
       raggioDa(e); const h = rc.intersectObject(sonda3, true)[0];
       if (h) { let o = h.object; while (o && !o.name) o = o.parent; return o && o.name ? o.name : 'presa'; }
@@ -1416,7 +1489,7 @@ function avvia() {
       if (modo==='presa') {
         const b=c.getBoundingClientRect(), tip=new T.Vector3().fromArray(P.o).project(cam);
         scarto=[b.left+(1+tip.x)*b.width/2-e.clientX,b.top+(1-tip.y)*b.height/2-e.clientY];
-        const r=raggioDa(e,scarto); inizioCute=suPelle(G.Tr,r.origin.toArray(),r.direction.toArray()); posaIniziale=posa;
+        const r=raggioDa(e,scarto); posaIniziale=posa; inizioCute=cutePuntata(r,posaIniziale.o);
       }
       presaAng = iniziaAngoli(e.clientX, e.clientY); ult = [e.clientX, e.clientY]; c.classList.toggle('presa', modo !== 'orbita');
     });
@@ -1425,7 +1498,7 @@ function avvia() {
       if (modo === 'zoom' && punti.size === 2) { const [a, b] = [...punti.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); raggio = Math.max(25 * G.Tr.cm, Math.min(110 * G.Tr.cm, r0 * dist0 / Math.max(10, d))); sporco3d = true; return; }
       if (!ult) return; const dx = e.clientX - ult[0], dy = e.clientY - ult[1]; ult = [e.clientX, e.clientY];
       if (modo === 'orbita') { az -= dx * 0.01; el = Math.max(-1.3, Math.min(1.3, el + dy * 0.01)); sporco3d = true; }
-      else if (modo === 'presa' && (dx || dy)) { const ry = raggioDa(e,scarto), p = suPelle(G.Tr, ry.origin.toArray(), ry.direction.toArray()); if (p && inizioCute) { posa = scivola(G.Tr,posaIniziale,contattoRelativo(G.Tr,posaIniziale.o,inizioCute,p)); mosso = true; sporcoP = true; } }
+      else if (modo === 'presa' && (dx || dy)) { const ry = raggioDa(e,scarto), p = cutePuntata(ry,posaIniziale.o); if (p && inizioCute) { posa = scivola(G.Tr,posaIniziale,contattoRelativo(G.Tr,posaIniziale.o,inizioCute,p)); mosso = true; sporcoP = true; } }
       else if (presaAng && ['anello', 'coda', 'fan', 'rock'].includes(modo)) trascinaAngoli(modo, presaAng, e.clientX, e.clientY);
     });
     const su = e => {
@@ -1448,15 +1521,15 @@ function avvia() {
     const idx = []; for (let i = 1; i <= n; i++) idx.push(0, i, i + 1);
     const g = ventaglio.geometry; g.setAttribute('position', new T.Float32BufferAttribute(v, 3)); g.setIndex(idx); g.computeBoundingSphere();
     posa3(sonda3, P); if (sondaG && bersP) posa3(sondaG, bersP);
-    if (bersaglio && !r3.domElement.classList.contains('presa')) bersaglio.fromArray(add(mul(G.Tr.hc, 0.62), mul(P.o, 0.38)));     // la vista segue la sonda senza perdere il cuore
+
   }
   /* Torace anatomico di Z-Anatomy (CC BY-SA 4.0), estratto dalla stessa scena del cuore con la stessa
      trasformazione: coste, cartilagini, sterno, vertebre, clavicole e scapole sono nella posizione reale. */
   const STRATI = {
-    osso: { color: 0xeadfc8, opacity: 0.92, ordine: 1 }, vertebra: { color: 0xe2d6bd, opacity: 0.92, ordine: 1 },
-    cartilagine: { color: 0xc9dde4, opacity: 0.75, ordine: 1 }, fegato: { color: 0x9b4b40, opacity: 0.55, ordine: 2 },
+    osso: { color: 0xeadfc8, opacity: 0.48, ordine: 1 }, vertebra: { color: 0xe2d6bd, opacity: 0.48, ordine: 1 },
+    cartilagine: { color: 0xc9dde4, opacity: 0.35, ordine: 1 }, fegato: { color: 0x9b4b40, opacity: 0.55, ordine: 2 },
     diaframma: { color: 0xb0645a, opacity: 0.18, ordine: 3 }, polmone: { color: 0xf2b3b8, opacity: 0.14, ordine: 4 },
-    pelle: { color: 0xb88a70, opacity: 0.26, ordine: 6 }
+    pelle: { color: 0xb88a70, opacity: 0.12, ordine: 6 }
   };
   const gruppi = {}, visibili = { scheletro: true, pelle: true, polmone: false, fegato: true, diaframma: false };
   function corpo() {
@@ -1466,7 +1539,7 @@ function avvia() {
         if (!o.isMesh) return; const k = (o.userData && o.userData.layer) || 'osso', st = STRATI[k] || STRATI.osso;
         o.geometry.computeVertexNormals();
         const scheletro = ['osso','vertebra','cartilagine'].includes(k);
-        o.material = new T.MeshLambertMaterial({ color: st.color, transparent: !scheletro, opacity: scheletro ? 1 : st.opacity, depthWrite: scheletro, side: T.DoubleSide });
+        o.material = new T.MeshLambertMaterial({ color: st.color, transparent: true, opacity: st.opacity, depthWrite: false, side: scheletro ? T.FrontSide : T.DoubleSide });
         o.material.color.convertSRGBToLinear();
         if (scheletro) o.visible = visibili.scheletro;
         o.renderOrder = st.ordine; (gruppi[k] = gruppi[k] || []).push(o); if (k in visibili) o.visible = visibili[k];
@@ -1502,7 +1575,7 @@ function avvia() {
     }
     return g;
   }
-  function inquadra() { const v = idVista; az = v[0] === 'a' ? 0.85 : v === 'sub' ? 0.1 : 0.25; el = v === 'sub' ? -0.05 : 0.22; sporco3d = true; }
+  function inquadra() { if(bersaglio && G && P)bersaglio.fromArray(add(mul(G.Tr.hc,.62),mul(P.o,.38)));const v = idVista; az = v[0] === 'a' ? 0.85 : v === 'sub' ? 0.1 : 0.25; el = v === 'sub' ? -0.05 : 0.22; sporco3d = true; }
   let mappa2d=null, canvasMappa=null;
   function attivaDisegno2d(c) {
     return root.ISO_ECO_2D ? root.ISO_ECO_2D.crea(c, () => ({ G, P, M, ossa: visibili.scheletro ? scheletroM : [], bersP, fantasma, focus: names[consoleEco.highlight()], modo: $('#ecoManovra').value }), p => { posa = scivola(G.Tr, posa, p); mosso = true; sporcoP = sporco3d = true; }, iniziaAngoli, trascinaAngoli, contattoRelativo) : null;
@@ -1543,7 +1616,7 @@ function avvia() {
   function ciclo(ora) {
     raf = 0; if (!attiva) return;
     const dt = Math.min(0.1, (ora - ultimo) / 1000 || 0); ultimo = ora;
-    if (!pausa) { fase = (fase + dt * fc / 60) % 1; quadro++; }
+    if (!pausa) { fase = (fase + dt * fc / 60) % 1; }
     dtUltimo=dt;misura();
     if(G){
       if(sporcoP){sporcoP=false;aggiorna();revision++;}
@@ -1914,7 +1987,7 @@ function avvia() {
   document.querySelectorAll('.ecoTgc').forEach((el, i) => el.addEventListener('input', e => { tgc[i] = +e.target.value; }));
   /* angoli della sonda: cursori e maniglie 3D restano allineati */
   function angoli(r0, f0, i0) {
-    rot = Math.max(-180, Math.min(180, Math.round(r0))); fan = Math.max(-45, Math.min(45, Math.round(f0))); incl = Math.max(-45, Math.min(45, Math.round(i0)));
+    rot = Math.max(-180, Math.min(180, Math.round(r0*10)/10)); fan = Math.max(-45, Math.min(45, Math.round(f0*10)/10)); incl = Math.max(-45, Math.min(45, Math.round(i0*10)/10));
     $('#ecoRot').value = rot; $('#ecoFan').value = fan; $('#ecoInc').value = incl; $('#ecoRotV').textContent = rot + '°'; $('#ecoFanV').textContent = fan + '°'; $('#ecoIncV').textContent = incl + '°';
   }
   function posiziona() { passaggioApicale = false; profonditaAuto = null; posa = null; bersP = null; mosso = false; esercizio = false; angoli(0, 0, 0); sporcoP = true; }
@@ -2083,7 +2156,7 @@ function avvia() {
     _sonda: () => { if (!P) return null; const c = $('#eco3d').getBoundingClientRect(); if (local2d) { const q = root.ISO_ECO_2D.proietta(P.o, G.Tr, $('#eco3d').width, $('#eco3d').height); return [c.left + q[0] * c.width / $('#eco3d').width, c.top + q[1] * c.height / $('#eco3d').height]; } if (!cam) return null; const q = new T.Vector3().fromArray(P.o).project(cam); return [(q.x + 1) / 2 * c.width + c.left, (1 - q.y) / 2 * c.height + c.top]; },
     /* per i test: coordinate di schermo (pixel della tela) di un punto 3D, assi e scala */
     _geo: () => { const A = assi(G), sc = p => { const w = sub(p, P.o); return [(dot(w, P.u) * S + ox), (dot(w, P.d) * S + oy), dot(w, P.n) / G.Tr.cm]; };
-      return { cmPx: G.Tr.cm * S, W, H, apE: sc(A.apE), mi: sc(A.mi), ao: sc(A.ao), lungo: z => sc(add(A.apE, mul(A.asse, z * A.Lc))), asse: [dot(A.asse, P.u), dot(A.asse, P.d)], etichette: posEt.map(e => e[0]) }; }, stato: () => ({ pronto: !!G, vista: idVista, catene: sezione.reduce((s, x) => s + x.catene.length, 0), fase, localizzatore: local2d ? '2d' : r3 ? '3d' : 'assente', bmode: bmode && bmode.stato(), colore, rot,fan,incl, parametriColor:{...colorSettings} }), vista: id => { const b = document.querySelector('#ecoViste button[data-v="' + id + '"]'); if (b) b.click(); } };
+      return { contattoCm:P.o.map(x=>x/G.Tr.cm), cmPx: G.Tr.cm * S, W, H, apE: sc(A.apE), mi: sc(A.mi), ao: sc(A.ao), lungo: z => sc(add(A.apE, mul(A.asse, z * A.Lc))), asse: [dot(A.asse, P.u), dot(A.asse, P.d)], etichette: posEt.map(e => e[0]) }; }, stato: () => ({ pronto: !!G, vista: idVista, catene: sezione.reduce((s, x) => s + x.catene.length, 0), fase, localizzatore: local2d ? '2d' : r3 ? '3d' : 'assente', bmode: bmode && bmode.stato(), colore, rot,fan,incl, parametriColor:{...colorSettings} }), vista: id => { const b = document.querySelector('#ecoViste button[data-v="' + id + '"]'); if (b) b.click(); } };
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', avvia); else avvia();
 })(typeof self !== 'undefined' ? self : this);

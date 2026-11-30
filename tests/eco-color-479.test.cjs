@@ -49,3 +49,17 @@ test('Color: il segnale non riappare oltre una parete della fetta e la convergen
 test('Diagnostica dei contorni: un incrocio proprio viene distinto da una giunzione comune',()=>{
   assert.deepEqual(S.incrociPropri([[[0,0],[8,8]],[[0,8],[8,0]],[[8,0],[9,2]]],2),[[4,4]]);
 });
+
+test('Due pareti ai lati di un ostio aperto conservano il lume e non creano un tappo',()=>{
+  const scan=S.scansioni(16,16),mask=new Uint8Array(256).fill(1);
+  for(const [x,sign] of [[2,-1],[4,1],[10,-1],[13,1]])
+    scan.aggiungi(x,sign>0?2:13,x,sign>0?13:2,1);
+  scan.applica(mask);
+  assert.deepEqual([...mask.slice(8*16+2,8*16+13)],[1,1,0,0,0,0,0,0,1,1,1]);
+  assert.equal(mask[1],1);
+});
+test('La trama dei diffusori è ripetibile e continua attraversando un voxel',()=>{
+  const f=require('../eco-bmode-core.js').tramaCoerente();
+  const a=f(-.00001,2.4,3.8);assert.ok(Math.abs(a-f(.00001,2.4,3.8))<.01);
+  const v=f(1.81,7.5,-2.6);f(8,9,10);assert.equal(f(1.81,7.5,-2.6),v);
+});
