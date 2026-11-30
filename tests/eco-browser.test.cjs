@@ -78,9 +78,10 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
           await js("document.querySelector('#ecoZero').click();document.querySelector('#ecoManovra').value=arguments[0]",man);await frame();
           const before=await pose();
           const [x,y]=await js('return ISO_ECO._sonda().map(Math.round)');
+          const hit=await js("const e=document.elementFromPoint(...arguments);return [e?.id,e?.tagName]",x,y);
           await api('/actions','POST',{actions:[{type:'pointer',id:'mano',parameters:{pointerType:'mouse'},actions:[
             {type:'pointerMove',duration:0,x,y},{type:'pointerDown',button:0},{type:'pointerMove',duration:110,x:x+dir*24,y:y+dir*15},{type:'pointerUp',button:0}]}]});
-          await frame();assert.notDeepEqual(await pose(),before,mode+' '+man+' '+dir);
+          await frame();assert.notDeepEqual(await pose(),before,mode+' '+man+' '+dir+' punta '+[x,y]+' su '+hit);
         }
       }
       if(mode==='3d'){

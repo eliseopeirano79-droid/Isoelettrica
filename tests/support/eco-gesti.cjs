@@ -50,6 +50,28 @@ async function sweep({api,js,frame},views){
     const jpg=await js("return framesSonda.toDataURL('image/jpeg',.66).split(',')[1]");
     for(let i=0;i<jpg.length;i+=16000)console.log('ECO_GESTI '+view+' '+i+' '+jpg.slice(i,i+16000));
     console.log('ECO_POSE '+view+' '+JSON.stringify(summary));
+    const detail={a4c:['fan',0,-68],plax:['rock',68,0],'psax-pm':['anello',55,0]}[view];
+    if(detail){
+      await js(`const el=id=>document.getElementById(id);el('ecoZero').click();el('ecoManovra').value=arguments[0];
+        const cine=el('ecoCine');cine.value=380;cine.dispatchEvent(new Event('input'));
+        window.filmSonda=document.createElement('canvas');filmSonda.width=5*400;filmSonda.height=5*224;`,detail[0]);await frame();
+      const center=await js(`const c=document.getElementById('eco3d'),r=c.getBoundingClientRect();
+        return [r.left+r.width*.5,r.top+r.height*.45].map(Math.round)`),levels=[];
+      await actions([move(...center,0),{type:'pointerDown',button:0}]);
+      for(let i=0;i<25;i++){
+        const t=i<=12?(i-6)/6:(18-i)/6;
+        await actions([move(center[0]+Math.round(t*detail[1]),center[1]+Math.round(t*detail[2]),50)]);await frame();
+        levels.push(await js(`const c=document.getElementById('ecoTela'),g=filmSonda.getContext('2d'),i=arguments[0],x=(i%5)*400,y=Math.floor(i/5)*224;
+          const scale=Math.min(400/c.width,224/c.height);
+          g.fillStyle='black';g.fillRect(x,y,400,224);g.drawImage(c,x+(400-c.width*scale)/2,y+(224-c.height*scale)/2,c.width*scale,c.height*scale);
+          const s=ISO_ECO.stato();return [s.rot,s.fan,s.incl];`,i));
+      }
+      await actions([move(...center),{type:'pointerUp',button:0}]);await frame();
+      assert.notDeepEqual(levels[0],levels[12]);assert.deepEqual(levels[0],levels[24]);
+      const film=await js("return filmSonda.toDataURL('image/jpeg',.85).split(',')[1]");
+      for(let i=0;i<film.length;i+=16000)console.log('ECO_DEMO '+view+' '+i+' '+film.slice(i,i+16000));
+      console.log('ECO_ANGOLI '+view+' '+JSON.stringify(levels));
+    }
   }
   assert.deepEqual(anomalie,[],'Trascinamenti senza movimento');
 }

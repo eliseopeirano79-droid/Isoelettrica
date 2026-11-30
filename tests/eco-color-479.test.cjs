@@ -63,3 +63,10 @@ test('La trama dei diffusori è ripetibile e continua attraversando un voxel',()
   const a=f(-.00001,2.4,3.8);assert.ok(Math.abs(a-f(.00001,2.4,3.8))<.01);
   const v=f(1.81,7.5,-2.6);f(8,9,10);assert.equal(f(1.81,7.5,-2.6),v);
 });
+
+test('Un vaso descritto dalla sola superficie esterna conserva un lume aperto',()=>{
+  const scan=S.scansioni(24,24,2),mask=new Uint8Array(576);
+  for(const [a,b,c,d] of [[4,17,4,4],[4,4,17,4],[17,4,17,17],[17,17,4,17]])scan.aggiungi(a,b,c,d,-1);
+  assert.equal(scan.applica(mask)[10*24+10],2);
+  assert.equal(mask[10*24+10],0);
+});

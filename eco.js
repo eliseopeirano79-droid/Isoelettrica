@@ -797,11 +797,15 @@ function guida(Pc, Pt, Tr) {
 
 // Profondità radiale del bordo cardiaco nel settore, inclusa la deformazione
 // del quadro a fine diastole. Il margine è un parametro di inquadratura.
-function profonditaSezione(sezione, P, G, mezzo, giaDeformata = false) {
+function profonditaSezione(sezione, P, G, mezzo, giaDeformata = false, vista = null) {
   const cm = G.Tr.cm, out = [0, 0, 0];
   let massimo = 0;
   for (const s of sezione) {
-    if (s.tipo !== 'mio' && s.tipo !== 'atrio') continue;
+    if(vista==='supra'){
+      if(!/^Aortic arch/.test(s.nome))continue;
+    }else if(vista==='sub-vci'){
+      if(!/^Inferior vena cava|^Right atrium/.test(s.nome))continue;
+    }else if(s.tipo!=='mio' && s.tipo!=='atrio')continue;
     for (const cat of s.catene) {
       for (let i = 0; i < cat.p.length; i += 3) {
         const p = cat.p.subarray(i, i + 3);
@@ -1051,7 +1055,7 @@ function avvia() {
     taglioFegato = fegatoM.flatMap(m => taglia(m, P.o, P.n).filter(ch => ch.chiusa));
     preparaTaglio(); aggiornaTessuti(profonditaAuto === null && !profUtente ? 0 : contrazione(fase)*contr);
     if (!profUtente) {
-      if (profonditaAuto === null) profonditaAuto = profonditaSezione(sezione, P, G, MEZZO, true);
+      if (profonditaAuto === null) profonditaAuto = profonditaSezione(sezione, P, G, MEZZO, true, idVista);
       P.prof = profonditaAuto * G.Tr.cm;
       $('#ecoProf').value = profonditaAuto;
       $('#ecoProfV').textContent = 'auto · ' + profonditaAuto + ' cm';
@@ -1341,14 +1345,14 @@ function avvia() {
     }
     // Le superfici aperte agli osti restano utilizzabili. Due interfacce opposte
     // delimitano il materiale lungo la riga o la colonna anche senza un loop chiuso.
-    const scans=sezioni.scansioni(w,h);
+    const scans=sezioni.scansioni(w,h,.45*G.Tr.cm*S*k);
     let owner=0;
     for(const part of sezione){
       if(!part.confini)continue;owner++;
-      const v=part.confini;
+      const v=part.confini, id=part.tipo==='vaso'?-owner:owner;
       for(let j=0;j<v.length;j+=6){
         const a=sc3(v.slice(j,j+3)),b=sc3(v.slice(j+3,j+6));
-        scans.aggiungi(a[0]*k,a[1]*k,b[0]*k,b[1]*k,owner);
+        scans.aggiungi(a[0]*k,a[1]*k,b[0]*k,b[1]*k,id);
       }
     }
     const classificazione=scans.applica(buf);
@@ -1374,6 +1378,14 @@ function avvia() {
     for(let i=0;i<n;i++)if(classificazione[i]===2)sil[i]=1;
     const e = Math.round((Q.vers || 0) / 10 * cmK), t = Math.max(1, Math.round(0.22 * cmK));
     per.set(sil); dilatazione(per, w, h, e + t); if (e > 0) dilatazione(sil, w, h, e);
+    // La riflessione pericardica segue la superficie delle camere. Estenderla
+    // alla cava o ai rami dell’arco produce un secondo contorno vasale spurio.
+    px2.fillStyle='#000';px2.fillRect(0,0,w,h);
+    px2.strokeStyle='#fff';px2.lineWidth=2*(e+t+2);px2.beginPath();
+    for(const part of sezione)if(part.tipo==='mio' || part.tipo==='atrio')
+      for(const chain of part.catene)traccia(px2,chain,c,k);
+    px2.stroke();
+    const bordoCardiaco=px2.getImageData(0,0,w,h).data;
     /* livelli d'eco: bordo del miocardio più brillante (interfaccia sangue-tessuto), miocardio, pericardio,
        tessuti attorno al cuore a bassa intensità; sangue e versamento neri */
     for (let i = 0; i < n; i++) {
@@ -1386,7 +1398,7 @@ function avvia() {
           (y > 0 && !buf[i - w]) || (y + 1 < h && !buf[i + w]);
         v = bordo ? 170 : 128;
       }
-      else v = per[i] && !sil[i] ? 205 : sil[i] ? 0 : 40;
+      else v = per[i] && !sil[i] && bordoCardiaco[i*4]>60 ? 205 : sil[i] ? 0 : 40;
       D[i * 4] = D[i * 4 + 1] = D[i * 4 + 2] = v; D[i * 4 + 3] = 255;
     }
     px2.putImageData(im, 0, 0);
@@ -1995,12 +2007,12 @@ function avvia() {
     if (!G || casoAvviato) return;
     idVista = 'a5c'; posiziona(); passaggioApicale = true;
     posa = piano(G, 'a4c'); bersP = piano(G, 'a5c');
-    profUtente = 0; misure = []; azzeraMM(); inquadra();
-    $('#ecoManovra').value = 'fan'; suggerimentoManovra(); testo(); aggiorna();
+    profUtente = 0; misure = []; azzeraMM();
+    $('#ecoManovra').value = 'fan'; suggerimentoManovra(); testo(); aggiorna(); inquadra();
     $('.eco-main').scrollTop = 0;
     $('#eco3d').scrollIntoView({ block: 'nearest' });
   });
-  $('#ecoViste').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !b.dataset.v) return; idVista = b.dataset.v; inquadra(); profUtente = 0; $('#ecoProfV').textContent = 'auto'; misure = []; azzeraMM(); posiziona(); testo(); aggiorna(); $('.eco-main').scrollTop = 0; });
+  $('#ecoViste').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !b.dataset.v) return; idVista = b.dataset.v; profUtente = 0; $('#ecoProfV').textContent = 'auto'; misure = []; azzeraMM(); posiziona(); testo(); aggiorna(); inquadra(); $('.eco-main').scrollTop = 0; });
   $('#ecoRot').addEventListener('input', e => { angoli(+e.target.value, fan, incl); mosso = true; sporcoP = true; });
   $('#ecoFan').addEventListener('input', e => { angoli(rot, +e.target.value, incl); mosso = true; sporcoP = true; });
   $('#ecoInc').addEventListener('input', e => { angoli(rot, fan, +e.target.value); mosso = true; sporcoP = true; });
@@ -2107,7 +2119,7 @@ function avvia() {
       $('#ecoFc').value=fc; $('#ecoFcV').textContent=fc+'/min'; $('#ecoCo').value=contr*100; etichettaContr();
       $('#ecoGua').value=guadagno; $('#ecoGuaV').textContent=guadagno; $('#ecoOssa').classList.toggle('on',coste);
       if(profUtente){$('#ecoProf').value=profUtente;$('#ecoProfV').textContent=profUtente+' cm';}
-      fermaFase(v.fase); misure=[]; azzeraMM(); inquadra(); testo(); aggiorna(); sporcoP=false; return true;
+      fermaFase(v.fase); misure=[]; azzeraMM(); testo(); aggiorna(); inquadra(); sporcoP=false; return true;
     }
   };
   const studio=root.EcoStudio.collega(vista,archivio);
@@ -2143,7 +2155,7 @@ function avvia() {
   function avviaCaso(id) {
     const caso = root.ISO_AMBULATORIO && root.ISO_AMBULATORIO.casi[id];
     if (!caso || !G || !vista.dataset.torace) return false;
-    idVista = caso.vista; grado = caso.grado; posiziona(); inquadra(); scegliLesione(id); testo(); aggiorna();
+    idVista = caso.vista; grado = caso.grado; posiziona(); scegliLesione(id); testo(); aggiorna(); inquadra();
     fc = caso.fc; $('#ecoFc').value = fc; $('#ecoFcV').textContent = fc + '/min';
     $('#ecoAllena').click(); casoAvviato = true; $('#ecoArchivio').hidden = true; return true;
   }

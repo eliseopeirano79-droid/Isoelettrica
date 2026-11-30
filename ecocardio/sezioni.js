@@ -150,7 +150,7 @@
   // Griglia nel piano immagine. Gli estremi coincidenti alle giunzioni sono leciti.
   // Livello 0 = indeterminato, 1 = tessuto, -1 = spazio libero, 2 = spazio
   // libero racchiuso da due interfacce dello stesso organo lungo entrambi gli assi.
-  function scansioni(w,h){
+  function scansioni(w,h,diametroVasale=Infinity){
     const rows=Array.from({length:h},()=>[]),cols=Array.from({length:w},()=>[]);
     function inserisci(lines,p,q,a,b,sign,owner){
       if(p===q)return;
@@ -169,7 +169,11 @@
           // Superfici coincidenti, cuspidi tangenti e cuciture non forzano una parità.
           while(j<events.length && events[j][0]-e[0]<.015){const q=events[j++];if(q[1]!==sign)sign=0;if(q[2]!==id)id=0;}
           if(last && sign && last[1]===-sign){
-            const kind=sign>0?1:-1,owner=kind<0 && id===last[2]?id:0;
+            // Un vaso con una sola superficie rappresenta il contorno del sangue.
+            // Una corda larga fra due facce dello stesso vaso non è parete miocardica.
+            const stesso=id!==0 && id===last[2];
+            const lumeVaso=stesso && id<0 && e[0]-last[0]>diametroVasale;
+            const kind=lumeVaso || sign<0?-1:1,owner=kind<0 && stesso?Math.abs(id):0;
             const lo=Math.max(0,Math.ceil(last[0]-.5)),end=Math.min(limit,Math.ceil(e[0]-.5));
             for(let n=lo;n<end;n++)write(line,n,kind,owner);
           }
