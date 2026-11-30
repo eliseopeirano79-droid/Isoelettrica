@@ -48,6 +48,24 @@ function tramaCoerente(seed=79){
       mix(mix(at(i,j,k+1),at(i+1,j,k+1),a),mix(at(i,j+1,k+1),at(i+1,j+1,k+1),a),b),c);
   };
 }
-const API = { tramaCoerente, FONTI, FISICA, rumore, campo, diffusori, inversa, tgc, attenuazione, luminosita, polari, psf };
+// Risposta dei raggi adiacenti all’ombra di un’interfaccia ossea. Il profilo
+// laterale è binomiale. La transizione assiale è espressa in unità del modello.
+function trasmissioneOssea(ombre,prof,transizione,nr=192){
+  const n=ombre.length,table=new Uint8Array(n*nr),weights=[1,4,6,4,1];
+  for(let z=0;z<nr;z++){
+    const d=(z+.5)*prof/nr;
+    for(let i=0;i<n;i++){
+      let blocked=0;
+      for(let j=-2;j<=2;j++){
+        const r=ombre[Math.max(0,Math.min(n-1,i+j))];
+        const t=Math.max(0,Math.min(1,(d-r)/transizione));
+        blocked+=weights[j+2]*t*t*(3-2*t);
+      }
+      table[z*n+i]=Math.round(255*(1-.90*blocked/16));
+    }
+  }
+  return table;
+}
+const API = { trasmissioneOssea, tramaCoerente, FONTI, FISICA, rumore, campo, diffusori, inversa, tgc, attenuazione, luminosita, polari, psf };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.ISO_ECO_BMODE_CORE = API;
 })(typeof self !== 'undefined' ? self : this);

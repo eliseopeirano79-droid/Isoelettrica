@@ -1129,7 +1129,7 @@ function avvia() {
     }
   }
   /* Ombre acustiche delle coste: per ogni direzione del settore, la profondità della prima superficie ossea nel piano. */
-  const NB = 240; let ombre = null;
+  const NB = 240; let ombre = null, penombra = null;
   function calcolaOmbre() {
     ombre = null; if (!ossaM.length || !P) return;
     const r = new Float32Array(NB).fill(1e9);
@@ -1158,18 +1158,37 @@ function avvia() {
     }
     g.closePath(); g.clip();
   }
+  function ombraAcustica(w,h,k){
+    const sk=S*k;
+    if(penombra && penombra.raggi===ombre && penombra.scala===sk && penombra.tela.width===w && penombra.tela.height===h)return penombra.tela;
+    const tela=penombra?.tela || document.createElement('canvas');
+    tela.width=w;tela.height=h;
+    const g=tela.getContext('2d'),img=g.createImageData(w,h),data=img.data;
+    const nr=192,table=root.ISO_ECO_BMODE_CORE.trasmissioneOssea(ombre,P.prof,.26*G.Tr.cm,nr);
+    data.fill(255);
+    for(let y=0;y<h;y++){
+      const dy=y+.5-oy*k;if(dy<=0)continue;
+      const span=Math.min(dy,Math.sqrt(Math.max(0,(P.prof*sk)**2-dy*dy)));
+      const min=Math.max(0,Math.floor(ox*k-span)),max=Math.min(w,Math.ceil(ox*k+span));
+      for(let x=min;x<max;x++){
+        const dx=x+.5-ox*k,depth=Math.min(nr-1,Math.floor(Math.hypot(dx,dy)*nr/(P.prof*sk)));
+        const b=Math.min(NB-1,Math.max(0,Math.floor((Math.atan2(dx,dy)+MEZZO)*NB/(2*MEZZO))));
+        const a=table[depth*NB+b],offset=4*(y*w+x);
+        data[offset]=data[offset+1]=data[offset+2]=a;
+      }
+    }
+    g.putImageData(img,0,0);penombra={raggi:ombre,scala:sk,tela};return tela;
+  }
   function disegnaOmbre(g, k) {
     if (!ombre) return; const cx = g, OX = ox * k, OY = oy * k, S0 = S * k;
-    const R = P.prof * S0 * 1.02;
+    cx.save();cx.globalCompositeOperation='multiply';
+    cx.drawImage(ombraAcustica(cx.canvas.width,cx.canvas.height,k),0,0);cx.restore();
     for (let b = 0; b < NB; ) {
       if (ombre[b] > 1e8) { b++; continue; }
       let e = b; while (e + 1 < NB && ombre[e + 1] < 1e8 && Math.abs(ombre[e + 1] - ombre[e]) < 0.6 * G.Tr.cm) e++;
-      const t0 = -MEZZO + 2 * MEZZO * b / NB, t1 = -MEZZO + 2 * MEZZO * (e + 1) / NB, polar = (t, rr) => [OX + Math.sin(t) * rr, OY + Math.cos(t) * rr];
+      const polar = (t, rr) => [OX + Math.sin(t) * rr, OY + Math.cos(t) * rr];
       /* superficie ossea brillante, poi ombra che si allarga verso il fondo */
       const ang = j => -MEZZO + 2 * MEZZO * j / NB;
-      cx.beginPath(); for (let j = b; j <= e + 1; j++) { const pnt = polar(ang(j), ombre[Math.min(j, e)] * S0); if (j === b) cx.moveTo(pnt[0], pnt[1]); else cx.lineTo(pnt[0], pnt[1]); }
-      for (let j = e + 1; j >= b; j--) { const pnt = polar(ang(j), R); cx.lineTo(pnt[0], pnt[1]); }
-      cx.closePath(); cx.fillStyle = 'rgba(0,0,0,0.9)'; cx.fill();
       cx.beginPath(); for (let j = b; j <= e + 1; j++) { const pnt = polar(ang(j), ombre[Math.min(j, e)] * S0); if (j === b) cx.moveTo(pnt[0], pnt[1]); else cx.lineTo(pnt[0], pnt[1]); }
       cx.strokeStyle = 'rgb(235,235,235)'; cx.lineWidth = Math.max(1.2, 0.18 * G.Tr.cm * S0); cx.stroke();
       b = e + 1;

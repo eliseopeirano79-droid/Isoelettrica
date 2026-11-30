@@ -70,3 +70,10 @@ test('Un vaso descritto dalla sola superficie esterna conserva un lume aperto',(
   assert.equal(scan.applica(mask)[10*24+10],2);
   assert.equal(mask[10*24+10],0);
 });
+
+test('Penombra costale: tessuto anteriore visibile, nucleo attenuato, bordo progressivo',()=>{
+  const B=require('../eco-bmode-core.js'),ombre=[99,99,99,4,4,4,4,4,99,99,99];
+  const t=B.trasmissioneOssea(ombre,12,.25,12),row=(z,i)=>t[z*ombre.length+i];
+  assert.equal(row(2,5),255);assert.ok(row(8,5)<30);assert.equal(row(8,0),255);
+  assert.ok(row(8,1)>row(8,2) && row(8,2)>row(8,3) && row(8,3)>row(8,4));
+});
