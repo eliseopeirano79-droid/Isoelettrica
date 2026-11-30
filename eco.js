@@ -1185,7 +1185,12 @@ function avvia() {
     /* repere dello schermo */
     cx.beginPath(); cx.arc(ox + Math.sin(MEZZO) * 26 + 10, oy + 4, 4, 0, 7); cx.fillStyle = '#6fd3ff'; cx.fill();
     if (etichette) scritte(c, px);
-    if (colore) barraColore(px);
+    if (colore){
+      const b=root.EcoColor.box(colorSettings);cx.save();cx.strokeStyle='#78acb7';cx.lineWidth=1;cx.setLineDash([4,4]);
+      cx.strokeRect(b.x*W,b.y*H,b.w*W,b.h*H);
+      if(tela.classList.contains('eco-editing')){cx.fillStyle='#88e4d0';cx.fillRect((b.x+b.w)*W-5,(b.y+b.h)*H-5,10,10);}
+      cx.restore();barraColore(px);
+    }
     ecg(px);
     if(consoleEco.ideal())pianoIdeale(c);
     consoleEco.update(poseUI());
@@ -1439,7 +1444,7 @@ function avvia() {
           else { scheletroM.push(mesh); if (k !== 'vertebra') ossaM.push(mesh); }
         }
       });
-      vista.dataset.torace = '1'; profonditaAuto = null; g.add(gltf.scene); sporco3d = true; if (G) { G._fin = {}; bersP = null; if (!mosso) posa = null; aggiorna(); } else calcolaOmbre();   // con lo scheletro la sonda cerca lo spazio intercostale
+      vista.dataset.torace = '1'; revision++; profonditaAuto = null; g.add(gltf.scene); sporco3d = true; if (G) { G._fin = {}; bersP = null; if (!mosso) posa = null; aggiorna(); } else calcolaOmbre();   // con lo scheletro la sonda cerca lo spazio intercostale
     }, undefined, () => {});
     return g;
   }
@@ -1498,11 +1503,21 @@ function avvia() {
   }
 
   /* ----- ciclo ----- */
+  let revision=0,renderedRevision=-1,lastRenderPhase=NaN,lastRenderW=0,lastRenderH=0;
+  for(const event of ['click','input','change','toggle','pointerdown','pointerup'])
+    vista.addEventListener(event,()=>{revision++;},true);
   function ciclo(ora) {
     raf = 0; if (!attiva) return;
     const dt = Math.min(0.1, (ora - ultimo) / 1000 || 0); ultimo = ora;
     if (!pausa) { fase = (fase + dt * fc / 60) % 1; quadro++; }
-    dtUltimo = dt; misura(); if (G) { if (sporcoP) { sporcoP = false; aggiorna(); } disegna(); if (sporco3d) rendi3d(); }
+    dtUltimo=dt;misura();
+    if(G){
+      if(sporcoP){sporcoP=false;aggiorna();revision++;}
+      if(!pausa || fase!==lastRenderPhase || revision!==renderedRevision || W!==lastRenderW || H!==lastRenderH){
+        disegna();lastRenderPhase=fase;renderedRevision=revision;lastRenderW=W;lastRenderH=H;
+      }
+      if(sporco3d)rendi3d();
+    }
     raf = requestAnimationFrame(ciclo);
   }
   function mostra(on) {
@@ -1637,7 +1652,7 @@ function avvia() {
       }
     }
     cx.restore();
-    if(colore){const b=root.EcoColor.box(colorSettings);cx.save();cx.strokeStyle='#88ccce';cx.lineWidth=1;cx.setLineDash([4,4]);cx.strokeRect(b.x*W,b.y*H,b.w*W,b.h*H);cx.restore();}
+
   }
   function barraColore(px) {
     const {low,high}=root.EcoColor.bounds(colorSettings),x=13,y=oy+52,h=Math.min(92,H*.22);
@@ -1997,7 +2012,7 @@ function avvia() {
   const consoleEco=root.EcoConsole.collega(vista,{views:VISTE,settings:colorSettings,pose:poseUI,
     highlight(id){for(const m of M||[])if(m.oggetto)m.oggetto.material.emissive.setHex(names[id]?.test(m.nome)?0x278b71:0);sporco3d=true;},
     wire(on){for(const m of M||[])if(m.oggetto)m.oggetto.material.wireframe=on;sporco3d=true;},
-    regurgitation(){if(!G || casoAvviato)return;$('#ecoViste [data-v="a4c"]').click();scegliLesione('im');fermaFase(.18);if(!colore)$('#ecoColor').click();},
+    regurgitation(regurg){if(!G || casoAvviato)return;$('#ecoViste [data-v="a4c"]').click();scegliLesione(regurg?'im':'');fermaFase(regurg?.18:.51);if(!colore)$('#ecoColor').click();},
     record(){if(!P || casoAvviato)return null;return {version:1,pose:acquisitionPose(),color:colore,settings:{...colorSettings}};},
     restore(v){
       if(!v || v.version!==1 || !v.pose || !archivio.ripristina(v.pose))return false;

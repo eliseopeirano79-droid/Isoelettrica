@@ -1,0 +1,39 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const C=require('../ecocardio/color.js'),S=require('../ecocardio/sezioni.js'),E=require('../eco.js');
+const P={o:[0,0,0],u:[1,0,0],d:[0,1,0],n:[0,0,1],prof:20};
+test('Color: segno assiale locale, fuori piano, bordo parabolico e incidenza ortogonale',()=>{
+  const jet={o:[0,5,0],d:[0,1,0],L:4,w0:2,w1:2,v:1};
+  assert.equal(C.sample(C.project(jet,P),0,6),-1);
+  assert.equal(C.sample(C.project({...jet,o:[0,9,0],d:[0,-1,0]},P),0,6),1);
+  assert.equal(C.sample(C.project({...jet,o:[0,5,2]},P),0,6),0);
+  assert.equal(C.sample(C.project({...jet,o:[-1,6,0],d:[1,0,0]},P),0,6),0);
+  const border=C.sample(C.project(jet,P),.7,6);assert.ok(border<0 && Math.abs(border)<.55);
+});
+test('Color: scala e baseline spostano i limiti e preservano il periodo; inversione della palette',()=>{
+  const s={...C.defaults,scale:50,baseline:50},b=C.bounds(s);
+  assert.deepEqual(b,{low:-.25,high:.75});assert.equal(C.wrap(1,b.low,b.high),0);
+  assert.equal(C.wrap(.5,b.low,b.high),.5);assert.equal(C.wrap(-.5,b.low,b.high),.5);
+  assert.deepEqual(C.rgb(.5,true),C.rgb(-.5,false));assert.deepEqual(C.rgb(-.5,true),C.rgb(.5,false));
+  assert.deepEqual(C.box({...s,x:100,y:0,width:50,height:20}),{x:.5,y:0,w:.5,h:.2});
+});
+test('Le quattro valvole non producono flusso anterogrado a chiusura completa',()=>{
+  for(const l of [null,...E.VALVULOPATIE.flatMap(v=>Object.keys(v.gradi).map(grado=>({...v,grado,g:v.gradi[grado]})))])
+    for(const name of ['aortica','polmonare','mitrale','tricuspide'])for(let i=0;i<1000;i++){
+      const f=i/1000,open=E.apertura(['aortica','polmonare'].includes(name)?'sl':'av',f);
+      const flow=E.velocita(name,l,f);if(open===0)assert.ok(flow.every(j=>j.dir<0),name+' '+f);
+    }
+});
+test('Un raccordo a tre vie mantiene tutti i rami distinti anche dopo la saldatura finale',()=>{
+  const chains=[[0,1],[1,0],[-1,0]].map(([x,y])=>({chiusa:false,p:Float32Array.from([0,0,0,x,y,0])}));
+  assert.equal(E.unisci(chains).length,3);
+});
+test('Parete concava: il primo vertice interno non autorizza a riempire contorni incrociati',()=>{
+  const ring=v=>({chiusa:true,p:Float32Array.from(v.flatMap(([x,y])=>[x,y,0]))});
+  const outer=ring([[0,0],[10,0],[10,10],[6,10],[6,3],[4,3],[4,10],[0,10]]);
+  const cross=ring([[1,5],[9,5],[8,7],[2,7]]);
+  assert.deepEqual(S.paretiAnnidate([outer,cross],P),[]);
+});
+test('La normale dell’anello rimane ortogonale al piano dopo una deformazione di taglio',()=>{
+  const v={c:[0,0,0],r:1,n:[0,0,1]};const a=S.anelloAttuale(v,{},1,(_,p)=>[p[0],p[1],p[2]+.5*p[0]]);
+  assert.ok(Math.abs(a.n[0]+.5*a.n[2])<1e-10);
+});

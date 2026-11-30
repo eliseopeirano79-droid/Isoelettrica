@@ -68,14 +68,35 @@
     range('baseline','Spostamento baseline',-75,75,'%',row,5);range('filter','Filtro di parete',0,25,' cm/s',row);range('persistence','Persistenza',0,90,'%',row,5);adv.append(row);
     const roi=details('Posizione e dimensioni del box'), boxInputs=node('div','eco-settings');
     for(const [key,name,lo,hi] of [['x','Centro orizzontale',0,100],['y','Centro verticale',0,100],['width','Larghezza',10,100],['height','Altezza',10,100]])range(key,name,lo,hi,'%',boxInputs);
-    roi.append(boxInputs);
+    const edit=node('button','','Modifica il box sul settore');edit.type='button';edit.setAttribute('aria-pressed','false');
+    edit.onclick=()=>{const active=edit.getAttribute('aria-pressed')!=='true';edit.setAttribute('aria-pressed',String(active));edit.textContent=active?'Termina modifica box':'Modifica il box sul settore';$('#ecoTela').classList.toggle('eco-editing',active);if(active)$('#ecoSchermo').scrollIntoView({block:'nearest'});};
+    roi.append(edit,boxInputs);
+    const screen=$('#ecoTela');let drag=null;
+    function pointer(e){const b=screen.getBoundingClientRect();return [(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height];}
+    screen.addEventListener('pointerdown',e=>{
+      if(color.hidden || edit.getAttribute('aria-pressed')!=='true' || e.button!==0)return;
+      e.stopImmediatePropagation();const [x,y]=pointer(e),b=root.EcoColor.box(opts),r=screen.getBoundingClientRect();
+      const resize=Math.hypot((x-b.x-b.w)*r.width,(y-b.y-b.h)*r.height)<30;
+      drag={id:e.pointerId,x,y,b,resize};screen.setPointerCapture(e.pointerId);
+    },true);
+    screen.addEventListener('pointermove',e=>{
+      if(!drag || drag.id!==e.pointerId)return;
+      const [x,y]=pointer(e),{b}=drag,clamp=(v,l,h)=>Math.min(h,Math.max(l,v));
+      let w=b.w,h=b.h,cx=b.x+w/2,cy=b.y+h/2;
+      if(drag.resize){w=clamp(x-b.x,.1,1-b.x);h=clamp(y-b.y,.1,1-b.y);cx=b.x+w/2;cy=b.y+h/2;}
+      else{cx=clamp(cx+x-drag.x,w/2,1-w/2);cy=clamp(cy+y-drag.y,h/2,1-h/2);}
+      for(const [key,v] of Object.entries({x:cx,y:cy,width:w,height:h})){opts[key]=Math.round(v*100);inputs[key]();}
+      screen.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    for(const evt of ['pointerup','pointercancel','lostpointercapture'])screen.addEventListener(evt,e=>{if(drag?.id===e.pointerId)drag=null;});
     function check(key,title){const label=node('label','eco-check'),input=node('input');input.type='checkbox';input.id='ecol-'+key;input.onchange=()=>{opts[key]=input.checked;refreshLegend();};label.append(input,document.createTextNode(title));return label;}
     function refreshLegend(){const {low,high}=root.EcoColor.bounds(opts);legend.textContent='Verso la sonda '+(opts.invert?'blu':'rosso')+' · da '+Math.round(low*100)+' a +'+Math.round(high*100)+' cm/s · PRF equivalente '+(4*2.5e6*(opts.scale/100)/1540/1000).toFixed(1)+' kHz (2,5 MHz simulati)';}
     refreshLegend();
     color.append(legend,simple,check('invert','Inverti la mappa'),check('vectors','Mostra fascio e vettori di flusso'),adv,roi);
     const learn=details('Leggi il flusso','eco-lesson');
     learn.append(node('p','','Il raggio misura la velocità lungo la propria direzione. A 90° il segnale assiale si annulla. Abbassa la scala per vedere il colore cambiare segno quando la velocità supera il limite visualizzabile. Aumenta il guadagno per rendere visibili i segnali deboli.'));
-    const exercise=node('button','','Confronta riempimento e rigurgito mitralico');exercise.onclick=()=>api.regurgitation();
+    const exercise=node('button','','Osserva il rigurgito mitralico in sistole');let regurg=false;
+    exercise.onclick=()=>{regurg=!regurg;api.regurgitation(regurg);exercise.textContent=regurg?'Confronta il riempimento normale in diastole':'Osserva il rigurgito mitralico in sistole';};
     learn.append(exercise,node('p','','Ferma la sistole e segui il getto dalla mitrale verso l’atrio sinistro. In diastole il riempimento procede verso il ventricolo.'));color.append(learn);
     controls.prepend(color);
     const debug=details('Diagnostica geometrica');debug.id='ecoDiagnostica';
@@ -105,7 +126,7 @@
     function update(p) {
       if(targetView!==p.id){targetView=p.id;view.value=p.id;const v=api.views.find(v=>v.id===p.id);$('#ecoLandmark').textContent=v.sonda;}
       acquire.disabled=p.caseMode || $('#ecoAcquisisci').disabled;view.disabled=p.caseMode;exercise.disabled=p.caseMode;
-      color.hidden=!p.color;$('#ecoColor').setAttribute('aria-pressed',String(p.color));
+      color.hidden=!p.color;if(!p.color && edit.getAttribute('aria-pressed')==='true')edit.click();$('#ecoColor').setAttribute('aria-pressed',String(p.color));
       if(lesson>=0 && guided && lessonButton.disabled && steps[lesson][4](p,start,memory)){
         lessonButton.disabled=false;lessonButton.textContent=lesson===steps.length-1?'Concludi':'Manovra successiva';
       }

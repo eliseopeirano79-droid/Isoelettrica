@@ -30,7 +30,8 @@
     const dist2=Math.max(0,dx*dx+dy*dy+j.z*j.z-ax*ax);
     if (dist2>=r*r || !r) return 0;
     const depth=Math.hypot(x,y);
-    return depth ? -j.v*(1-dist2/(r*r))*(j.u*x+j.d*y)/depth : 0;
+    const axial=j.u*x+j.d*y;
+    return depth && axial ? -j.v*(1-dist2/(r*r))*axial/depth : 0;
   }
   function rgb(q,invert) {
     const t=Math.min(1,Math.abs(q)), bright=Math.round(88+167*t), mid=Math.round(17+178*t*t);

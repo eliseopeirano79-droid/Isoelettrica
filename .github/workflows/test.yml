@@ -19,4 +19,11 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci --ignore-scripts
+      - name: Prepara il confronto con la 47.8
+        if: github.head_ref == 'feat/eco-esperienza-47-9'
+        run: |
+          git fetch --depth=1 origin 9760785edc5b4c37c277a089c260e41386fc83e8
+          git worktree add --detach "$RUNNER_TEMP/eco-base" FETCH_HEAD
+          python3 "$RUNNER_TEMP/eco-base/tools/esporta-eco-offline.py" "$RUNNER_TEMP/eco-base.html"
+          echo "ECO_COMPARE_HTML=$RUNNER_TEMP/eco-base.html" >> "$GITHUB_ENV"
       - run: npm test

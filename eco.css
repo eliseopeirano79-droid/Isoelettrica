@@ -158,3 +158,4 @@
   #v-eco .eco-toolbar button {padding-inline:7px}.eco-toolbar select {flex-basis:40%}
 }
 @media(prefers-reduced-motion:no-preference){.eco-toolbar button,.eco-mode button{transition:background .15s,color .15s}}
+#ecoTela.eco-editing {touch-action:none;cursor:move}

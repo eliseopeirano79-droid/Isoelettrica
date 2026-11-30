@@ -11,6 +11,7 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'iso-eco-')), standalone=path.join(temp,'eco.html');
   execFileSync('python3',[path.join(radice,'tools/esporta-eco-offline.py'),standalone]);
   const server=http.createServer((req,res)=>{
+    if(req.url==='/reference.html' && process.env.ECO_COMPARE_HTML){res.setHeader('Content-Type','text/html');fs.createReadStream(process.env.ECO_COMPARE_HTML).pipe(res);return;}
     if(req.url==='/standalone.html'){res.setHeader('Content-Type','text/html');fs.createReadStream(standalone).pipe(res);return;}
     const file=path.resolve(radice,'.'+new URL(req.url,'http://localhost').pathname);
     if(!file.startsWith(radice+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404).end();return;}
@@ -145,6 +146,36 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
       await wait(()=>js("return !!window.ISO_ECO?.stato().pronto && document.querySelector('#v-eco').dataset.torace==='1'"));
       assert.equal(await js("return [...document.querySelectorAll('#ecoViste [data-v]')].length"),15);
       assert.deepEqual(await js("return performance.getEntriesByType('resource').map(e=>e.name).filter(n=>/^https?:/.test(n) && !n.endsWith('favicon.ico'))"),[]);
+      if(mode==='3d'){
+        // Il confronto usa uno stesso settore fisico, identica posa, cine e risoluzione.
+        const versions=process.env.ECO_COMPARE_HTML ? ['479','478'] : ['479'];
+        for(const version of versions){
+          if(version==='478')await api('/url','POST',{url:'http://127.0.0.1:'+port+'/reference.html'});
+          await wait(()=>js("return !!window.ISO_ECO?.stato().pronto && document.querySelector('#v-eco').dataset.torace==='1'"));
+          await js("const el=document.getElementById('ecoTela');el.style.width='640px';el.style.height='410px';if(document.getElementById('ecoOssa').classList.contains('on'))document.getElementById('ecoOssa').click();");
+          for(const [idx,[view,les,phase,angle]] of [['a4c','im',180,0],['a4c','',510,0],['psax-pm','',340,12],['rv-out','',175,-6]].entries()){
+            await js(`const q=id=>document.getElementById(id);ISO_ECO.vista(arguments[0]);q('ecoZero').click();
+              document.querySelector('#ecoValv [data-l="'+arguments[1]+'"]').click();
+              document.querySelector('[data-g="moderata"]').click();
+              for(const [id,value] of [['ecoFan',arguments[3]],['ecoCine',arguments[2]]]){q(id).value=value;q(id).dispatchEvent(new Event('input'));}
+              if(q('ecoColor').classList.contains('on')!==arguments[4])q('ecoColor').click();`,view,les,phase,angle,idx!==2);
+            await frame();await frame();
+            if(version==='479' && idx===0){
+              const colorCount=await js("const c=ISO_ECO._color();if(!c)return 0;const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i])n++;return n");
+              assert.ok(colorCount>4,'Color attivo nel rigurgito mitralico: '+colorCount);
+            }
+            const shot=await js("const c=document.createElement('canvas');c.width=512;c.height=328;c.getContext('2d').drawImage(document.getElementById('ecoTela'),0,0,512,328);return c.toDataURL('image/jpeg',.72).split(',')[1]");
+            console.log('ECO479_COMPARE_'+version+'_'+idx+' '+shot);
+          }
+          if(version==='479'){
+            await js("document.getElementById('ecoAcquisisci').click();document.querySelector('button[data-mode=avanzata]').click();");
+            assert.equal(await js("return document.getElementById('v-eco').dataset.mode"),'avanzata');
+            assert.equal(await js("return ISO_ECO.stato().fan"),-6);
+            await js("document.querySelector('button[data-mode=guida]').click()");
+            assert.ok(await js("return document.querySelectorAll('#ecoAcquisizioni figure').length>0"));
+          }
+        }
+      }
       await api('','DELETE');sid=null;
     }
   } finally {if(sid)await api('','DELETE').catch(()=>{});driver.kill();server.closeAllConnections();await new Promise(r=>server.close(r));fs.rmSync(temp,{recursive:true,force:true});}
