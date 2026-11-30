@@ -105,3 +105,56 @@
 #ecoStudioTela{display:block;width:min(100%,32rem);height:auto;margin:.75rem auto;background:#091118;border-radius:.5rem}#ecoAcquisizioni{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.6rem}#ecoAcquisizioni figure{margin:.5rem 0}#ecoAcquisizioni img{max-width:100%;display:block}#ecoAcquisizioni button,#ecoAcquisisci{min-height:44px}#ecoAcquisizioni figcaption{margin:.4rem 0}
 
 .eco-3dpane canvas[hidden], #ecoPWComandi[hidden]{display:none!important}
+
+/* Console di acquisizione. La sonda resta raggiungibile mentre si scorre il pannello. */
+#v-eco.on {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(295px,.92fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"header header" "exam probe";overflow:hidden;position:relative;background:#0c151e;color:#e5edf3;font-family:-apple-system,BlinkMacSystemFont,"Inter",sans-serif}
+#v-eco .eco-header {grid-area:header;display:flex;align-items:center;gap:14px;padding:9px 18px;background:#10212a;border-bottom:1px solid #36505d;color:#f1f7fa}
+.eco-heading {display:flex;align-items:center;gap:9px;margin-right:auto}
+.eco-heading h2 {font-size:clamp(16px,2vw,21px);font-weight:650;letter-spacing:-.04em;margin:0}
+.eco-pulse {font-size:27px;color:#7de6c9;line-height:1}
+#v-eco .eco-header button,#v-eco .eco-toolbar button,.eco-fold button {background:#192e39;color:#e1edf3;border:1px solid #45606b;border-radius:8px;padding:5px 12px;font:inherit;font-size:13px;font-weight:550}
+.eco-mode {display:flex;gap:2px;border:1px solid #37525e;border-radius:10px;padding:2px}
+#v-eco .eco-mode button {border:0;background:transparent;min-height:36px}
+#v-eco .eco-mode button[aria-pressed=true],#v-eco #ecoColor[aria-pressed=true] {background:#98e7d3;color:#102d29;outline:none}
+#v-eco .eco-main {grid-area:exam;overflow:auto;min-height:0;background:#0d1821;color:#e3edf2;border:0}
+#v-eco .eco-3dpane {grid-area:probe;min-height:0;height:auto;background:radial-gradient(ellipse at 50% 45%,#253944,#101b25 76%);border-left:1px solid #354851}
+.eco-toolbar {display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:8px 14px;background:#14252f}
+#v-eco select {background:#192c38;color:#eff7fb;border:1px solid #48606c;border-radius:7px;max-width:100%;min-height:40px;font-family:inherit}
+.eco-toolbar select {flex:1;min-width:130px;font-size:14px;padding-inline:8px;font-weight:600}
+#v-eco .eco-schermo {height:clamp(310px,56dvh,760px);min-height:300px}
+#v-eco .eco-schermo.mmodo {height:clamp(380px,68dvh,850px)}
+#v-eco .eco-pannello {--fg:#e1ebf0;--muted:#aebfc7;--line:#364954;--panel:#14252f;--accent:#98e7d3;color:var(--fg);padding:12px clamp(10px,2vw,28px) 28px;gap:10px}
+.eco-fold {border:1px solid #354851;background:#12212b;border-radius:10px;padding:0 12px;font-size:14px}
+.eco-fold>summary {min-height:44px;align-content:center;cursor:pointer;font-weight:600;list-style-position:inside}
+.eco-fold[open] {padding-bottom:12px}
+.eco-fold>p {font-size:14px;line-height:1.5;margin:.6em 0}
+.eco-fold>button,.eco-fold>.eco-riga {margin:3px}
+.eco-fold>.eco-ctl,.eco-fold>details,.eco-fold>.eco-bmode-comandi,.eco-fold>.eco-quadri {margin:8px 0}
+#v-eco .eco-guida {padding:8px 14px;background:#10212a;min-height:0;border-bottom:1px solid #30444d}
+#v-eco .eco-guida b {font-size:14px}
+.eco-lesson-tools,.eco-diag-checks {display:flex;gap:7px 20px;align-items:center;flex-wrap:wrap}
+.eco-lesson-tools label,.eco-check,.eco-diag-checks label {display:inline-flex;align-items:center;gap:7px;font-size:13px;min-height:40px}
+#v-eco .eco-layers {pointer-events:auto;background:#152630ed;color:#edf4f8;max-width:100%;position:relative}
+#v-eco .eco-layers[open] {position:absolute;inset:0 0 auto 0}
+.eco-layers .eco-strati {justify-content:flex-start}
+#v-eco .eco-3dtop {align-items:flex-start}.eco-3dtop h3 {max-width:55%;font-size:16px}
+.eco-manovre {display:grid;gap:4px}
+#v-eco .eco-settings {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px}
+.eco-settings label {display:grid;grid-template-columns:1fr auto;align-items:center;font-size:13px}
+.eco-settings output {color:#a3e4d4;font-variant-numeric:tabular-nums}.eco-settings input {grid-column:1/-1;width:100%;accent-color:#8cddc9}
+#v-eco #ecoViste[hidden],#v-eco [hidden],#v-eco[data-mode=avanzata] .eco-lesson,#v-eco[data-mode=avanzata] #ecoGuida,#v-eco[data-mode=avanzata] .eco-3dhint {display:none!important}
+.eco-readout {color:#a6e7d6}.eco-import {display:block;padding:8px 0}
+#ecoPoseInfo {white-space:pre-wrap;font-size:12px;color:#b9d6e1}
+#v-eco.eco-immersive {position:fixed!important;inset:0!important;z-index:99999!important;width:100%!important;height:100dvh!important;}
+#v-eco :focus-visible {outline:3px solid #83d9ed;outline-offset:2px}
+@media(max-width:820px){
+  #v-eco.on {display:flex;flex-direction:column;overflow:auto}
+  #v-eco .eco-header {order:0;padding:5px 8px;gap:5px;flex:none;flex-wrap:wrap}
+  .eco-heading {gap:4px}.eco-pulse {display:none}#ecoImmersiva span {display:none}
+  #v-eco .eco-main {display:contents}#v-eco .eco-toolbar {order:1;padding:6px;gap:4px}
+  #v-eco .eco-guida {order:2}#v-eco .eco-schermo {order:3;height:min(54dvh,88vw);min-height:270px}
+  #v-eco .eco-3dpane {order:4;flex:none;height:clamp(290px,41dvh,420px);border-left:0;border-block:1px solid #354851}
+  #v-eco .eco-pannello {order:5;background:#0d1821}
+  #v-eco .eco-toolbar button {padding-inline:7px}.eco-toolbar select {flex-basis:40%}
+}
+@media(prefers-reduced-motion:no-preference){.eco-toolbar button,.eco-mode button{transition:background .15s,color .15s}}

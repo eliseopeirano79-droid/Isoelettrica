@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, fix/revisione-v40]
   pull_request:
-    branches: [main]
+    branches: [main, feat/eco-dinamica-47-8]
 permissions:
   contents: read
 jobs:

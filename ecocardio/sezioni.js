@@ -114,27 +114,49 @@
 
   // Riempi solo pareti delimitate da due anelli effettivamente annidati.
   // Un anello isolato può essere il lume di un vaso intersecato.
-  function paretiAnnidate(catene, P) {
-    const loops=catene.filter(ch=>ch.chiusa && ch.p.length>=9).map(ch=>{
-      const xy=[];
-      for(let j=0;j<ch.p.length;j+=3) {
-        const p=sub(index(ch.p,j),P.o);xy.push([dot(p,P.u),dot(p,P.d)]);
+  function regioniParete(catene,P,miocardio=()=>true){
+    const loops=catene.filter(c=>c.chiusa && c.p.length>=9).map(ch=>{
+      const xy=[];let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity,area=0;
+      for(let j=0;j<ch.p.length;j+=3){
+        const v=sub(index(ch.p,j),P.o),x=dot(v,P.u),y=dot(v,P.d);
+        xy.push([x,y]);left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
       }
-      let area=0;
       for(let i=0,j=xy.length-1;i<xy.length;j=i++)area+=xy[j][0]*xy[i][1]-xy[i][0]*xy[j][1];
-      return {ch,xy,area:Math.abs(area)};
-    });
-    const contains=(poly,[x,y])=>{
-      let inside=false;
-      for(let i=0,j=poly.length-1;i<poly.length;j=i++){
-        const a=poly[j],b=poly[i];
-        if((a[1]>y)!==(b[1]>y) && x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])inside=!inside;
-      }
-      return inside;
+      return {ch,xy,left,right,top,bottom,area:Math.abs(area),parent:null,children:[]};
+    }).sort((a,b)=>a.area-b.area);
+    function inside(poly,x,y){
+      let hit=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+        const a=poly[j],b=poly[i];if((a[1]>y)!==(b[1]>y) && x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])hit=!hit;
+      }return hit;
+    }
+    function crosses(a,b,c,d){
+      const turn=(p,q,r)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+      return turn(a,b,c)*turn(a,b,d)<0 && turn(c,d,a)*turn(c,d,b)<0;
+    }
+    for(const b of loops)for(const a of loops){
+      if(a.area<=b.area || b.left<=a.left || b.right>=a.right || b.top<=a.top || b.bottom>=a.bottom)continue;
+      if(!inside(a.xy,...b.xy[0]))continue;
+      // Un contorno concavo può intersecare quello interno anche quando ne contiene il primo vertice.
+      const crossing=b.xy.some((p,i)=>{const q=b.xy[(i+1)%b.xy.length];
+        return a.xy.some((r,j)=>{const s=a.xy[(j+1)%a.xy.length];
+          return Math.max(p[0],q[0])>=Math.min(r[0],s[0]) && Math.min(p[0],q[0])<=Math.max(r[0],s[0]) &&
+            Math.max(p[1],q[1])>=Math.min(r[1],s[1]) && Math.min(p[1],q[1])<=Math.max(r[1],s[1]) && crosses(p,q,r,s);
+        });});
+      if(!crossing){b.parent=a;a.children.push(b);break;}
+    }
+    return loops.filter(a=>!a.parent && a.children.length && miocardio(a.ch) && a.children.some(b=>miocardio(b.ch)))
+      .map(a=>{const inner=[];function visit(n){for(const child of n.children){inner.push(child.ch);visit(child);}}visit(a);return {outer:a.ch,inner};});
+  }
+  function paretiAnnidate(catene,P){return regioniParete(catene,P).flatMap(r=>[r.outer,...r.inner]);}
+  // La normale a un anello deformato è perpendicolare alle tangenti deformate.
+  function anelloAttuale(v,G,c,deforma){
+    const t=unit(cross(v.n,Math.abs(v.n[0])<.8?[1,0,0]:[0,1,0])),b=cross(v.n,t);
+    const centro=deforma(G,v.c,c,[]), tangent=d=>{
+      const sample=k=>deforma(G,v.c.map((a,i)=>a+k*d[i]*.2*v.r),c,[]);
+      return sub(sample(1),sample(-1));
     };
-    const walls=new Set();
-    for(const a of loops)for(const b of loops)if(a.area>b.area && contains(a.xy,b.xy[0])){walls.add(a.ch);walls.add(b.ch);}
-    return [...walls];
+    const deformPoint=p=>deforma(G,p,c,[]);
+    return {...v,c:centro,n:unit(cross(tangent(t),tangent(b))),avanti:v.avanti&&deformPoint(v.avanti),cus:v.cus?.map(deformPoint)};
   }
   function visibile(x,z,P,mezzo,ombre) {
     const r=Math.hypot(x,z),ang=Math.atan2(x,z);
@@ -143,5 +165,5 @@
     const bin=Math.min(ombre.length-1,Math.floor((ang+mezzo)/(2*mezzo)*ombre.length));
     return r<=ombre[bin];
   }
-  return {movimento,lembi,animaLembo,paretiAnnidate,visibile};
+  return {movimento,lembi,animaLembo,paretiAnnidate,regioniParete,anelloAttuale,visibile};
 });
