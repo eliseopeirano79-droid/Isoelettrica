@@ -230,3 +230,29 @@ test('Il riempimento distingue i margini annidati da un lume isolato e da un ori
   assert.equal(S.visibile(0,4,P,Math.PI/4,null),true);
   assert.equal(S.visibile(6,3,P,Math.PI/4,null),false);
 });
+
+test('L’arco aortico nominale è raggiungibile su tutta la finestra soprasternale centrale',()=>{
+  const section=P('supra'),vasi=M.filter(m=>/Aortic arch|Ascending aorta|Aorta thoracica/.test(m.nome));
+  let campioni=0,liberi=0;
+  const contorni=ms=>ms.flatMap(m=>E.taglia(m,section.o,section.n,true).flatMap(ch=>{
+    const punti=[];
+    for(let i=0;i<ch.p.length;i+=3)punti.push(scr(section,ch.p.subarray(i,i+3)));
+    if(ch.chiusa)punti.push(punti[0]);
+    return punti.slice(1).map((b,i)=>[punti[i],b]).filter(([a,b])=>Math.hypot(b[0]-a[0],b[1]-a[1])<1);
+  }));
+  const ossa=contorni(G.ossa),aorta=contorni(vasi);
+  function profondita(r,segments){
+    let nearest=Infinity;
+    for(const [[x,y],[u,v]] of segments){
+      const dx=u-x,dy=v-y,den=r[0]*dy-r[1]*dx;
+      if(Math.abs(den)<1e-8)continue;
+      const t=(x*dy-y*dx)/den,s=(x*r[1]-y*r[0])/den;
+      if(t>0 && s>=0 && s<=1)nearest=Math.min(nearest,t);
+    }return nearest;
+  }
+  for(let g=-38;g<=38;g+=2){
+    const a=g*Math.PI/180,r=[Math.sin(a),Math.cos(a)],target=profondita(r,aorta);
+    if(Number.isFinite(target)){campioni++;if(target<profondita(r,ossa))liberi++;}
+  }
+  assert.ok(campioni>=25);assert.ok(liberi/campioni>=.90,liberi+'/'+campioni);
+});

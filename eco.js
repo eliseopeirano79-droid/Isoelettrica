@@ -515,7 +515,8 @@ function pianoMirato(G,id) {
     case 'rv-out': origine=add(origine,[-.5*cm,-cm,0]); centro=pv.c; repere=pv.n;break;
     case 'rv-focus': origine=add(origine,[.5*cm,0,0]);centro=mul(add(G.cRV,tv.c),.5);repere=sub(mi.c,tv.c);break;
     case 'sub-vci': centro=G.medie.cava;repere=sub(centro,G.cRA);break;
-    case 'supra': origine=[tr.x0,tr.giugulo+.5*cm,tr.fronte-7*cm];centro=G.medie.arco;repere=sub(centro,G.medie.asc);break;
+    // Nel torace registrato il bordo superiore mediano del manubrio è a circa 8 cm dal piano anteriore.
+    case 'supra': origine=[tr.x0,tr.giugulo+.5*cm,tr.fronte-9*cm];centro=G.medie.arco;repere=sub(centro,G.medie.asc);break;
   }
   if(!centro)return base;
   if(id!=='supra')origine=[origine[0],origine[1],tr.zc+tr.b*Math.sqrt(Math.max(0,1-((origine[0]-tr.x0)/tr.a)**2))];
@@ -1523,8 +1524,16 @@ function avvia() {
     };
     c.addEventListener('pointerup', su); c.addEventListener('pointercancel', su);
     c.addEventListener('lostpointercapture', e => {
-      if(!c.hasPointerCapture(e.pointerId))su(e);
+      if(!punti.has(e.pointerId))return;
+      // Chrome può consegnare la perdita della presa precedente dopo il nuovo
+      // pointerdown. Il pulsante ancora premuto mantiene la manovra in corso.
+      if(e.buttons && c.isConnected){
+        try{c.setPointerCapture(e.pointerId);}catch{}
+      }else su(e);
     });
+    root.addEventListener('pointerup',su);
+    root.addEventListener('pointercancel',su);
+    root.addEventListener('blur',()=>{punti.clear();modo=null;ult=null;c.classList.remove('presa');});
     c.addEventListener('wheel', e => { e.preventDefault(); raggio = Math.max(25 * G.Tr.cm, Math.min(110 * G.Tr.cm, raggio * (1 + e.deltaY * 0.001))); sporco3d = true; }, { passive: false });
     posaVentaglio();
   }

@@ -176,7 +176,8 @@
             // Una corda larga fra due facce dello stesso vaso non è parete miocardica.
             const stesso=id!==0 && id===last[2];
             const lumeVaso=stesso && id<0 && (e[0]-last[0])*scala>diametroVasale;
-            const kind=lumeVaso || sign<0?-1:1,owner=kind<0 && stesso?Math.abs(id):0;
+            const kind=lumeVaso || sign<0?-1:(id>0 && last[2]>0?1:0);
+            const owner=kind<0 && stesso?Math.abs(id):0;
             const lo=Math.max(0,Math.ceil(last[0]-.5)),end=Math.min(limit,Math.ceil(e[0]-.5));
             for(let n=lo;n<end;n++)write(line,n,kind,owner);
           }

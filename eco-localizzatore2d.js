@@ -105,7 +105,14 @@ function crea(canvas, stato, muovi, iniziaAngoli, trascinaAngoli, relativo) {
     if (!ultimo || Math.hypot(...p.map((v, i) => v - ultimo[i])) > .01 * tr.cm) { ultimo = p; muovi(p); }
   });
   const up = e => { if (presa && e.pointerId === presa.id) { presa = null; ultimo = null; canvas.classList.remove('presa'); } };
-  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('lostpointercapture', up);
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('lostpointercapture',e=>{
+    if(!presa || presa.id!==e.pointerId)return;
+    if(e.buttons && canvas.isConnected){try{canvas.setPointerCapture(e.pointerId);}catch{}}
+    else up(e);
+  });
+  root.addEventListener?.('pointerup',up);
+  root.addEventListener?.('pointercancel',up);
+  root.addEventListener?.('blur',()=>{presa=null;ultimo=null;canvas.classList.remove('presa');});
   return { disegna };
 }
 const API = { proietta, puntoCute, crea };

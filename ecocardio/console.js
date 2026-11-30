@@ -13,7 +13,7 @@
     const $=s=>panel.querySelector(s), node=(tag,cls,txt)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(txt)el.textContent=txt;return el;};
     const details=(title,cls='')=>{const d=node('details','eco-fold '+cls);d.append(node('summary','',title));return d;};
     const header=node('header','eco-header');
-    header.innerHTML='<div class="eco-heading"><h2>Laboratorio Eco</h2></div><div class="eco-mode" aria-label="Modalità"><button type="button" data-mode="guida" aria-pressed="true">Guidata</button><button type="button" data-mode="avanzata" aria-pressed="false">Avanzata</button></div><button type="button" id="ecoImmersiva" aria-pressed="false" title="Schermo intero">⛶ <span>Schermo intero</span></button>';
+    header.innerHTML='<div class="eco-heading"><h2>Laboratorio Eco</h2></div><div class="eco-mode" aria-label="Modalità"><button type="button" data-mode="guida" aria-pressed="true">Guidata</button><button type="button" data-mode="avanzata" aria-pressed="false">Avanzata</button></div><button type="button" id="ecoImmersiva" aria-pressed="false" aria-label="Schermo intero" title="Schermo intero"><i aria-hidden="true"></i><span>Schermo intero</span></button>';
     panel.prepend(header);panel.dataset.mode='guida';
     if(!document.getElementById('themeBtn')){
       const doc=document.documentElement;
@@ -136,7 +136,7 @@
     };
     async function immersive(enable) {
       panel.classList.toggle('eco-immersive',enable);
-      const b=$('#ecoImmersiva');b.setAttribute('aria-pressed',String(enable));b.querySelector('span').textContent=enable?'Esci':'Schermo intero';
+      const b=$('#ecoImmersiva');b.setAttribute('aria-pressed',String(enable));b.querySelector('span').textContent=enable?'Esci':'Schermo intero';b.title=enable?'Esci da schermo intero':'Schermo intero';b.setAttribute('aria-label',b.title);
       try{if(enable && panel.requestFullscreen && !document.fullscreenElement)await panel.requestFullscreen();
         else if(!enable && document.fullscreenElement===panel)await document.exitFullscreen();}catch{/* Vista a tutta finestra su WebKit. */}
     }
