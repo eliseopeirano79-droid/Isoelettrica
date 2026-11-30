@@ -8,6 +8,7 @@ const gestures=[
 async function sweep({api,js,frame},views){
   const actions=(steps)=>api('/actions','POST',{actions:[{type:'pointer',id:'sonda',parameters:{pointerType:'mouse'},actions:steps}]});
   const move=(x,y,duration=70)=>({type:'pointerMove',duration,x,y});
+  const anomalie=[];
   for(const view of views){
     await js("ISO_ECO.vista(arguments[0]);document.getElementById('eco3d').scrollIntoView({block:'center'});window.framesSonda=document.createElement('canvas');framesSonda.width=1050;framesSonda.height=1024;",view);await frame();
     const summary=[];
@@ -16,24 +17,34 @@ async function sweep({api,js,frame},views){
       await frame();
       const start=await js("const b=document.getElementById('eco3d').getBoundingClientRect(),p=ISO_ECO._sonda();return p.map((v,i)=>Math.round(Math.max((i?b.top:b.left)+85,Math.min(v,(i?b.bottom:b.right)-85))))");
       const position=t=>move(start[0]+Math.round(dx*t),start[1]+Math.round(dy*t));
-      await actions([move(...start,0),{type:'pointerDown',button:0}]);
+      // La 47.9 iniziale espone l’inclinazione combinata solo sulla coda della sonda.
+      // Per confrontare entrambi i motori con gesti selezionabili, componi due prese.
+      const combined=tool==='coda';
+      if(!combined)await actions([move(...start,0),{type:'pointerDown',button:0}]);
       const traces=[];
       for(const [col,t] of [-1,-.5,0,.5,1].entries()){
-        await actions([position(t)]);await frame();
+        if(combined){
+          await js("document.getElementById('ecoZero').click()");await frame();
+          for(const [mode,x,y] of [['fan',0,dy],['rock',dx,0]]){
+            await js("document.getElementById('ecoManovra').value=arguments[0]",mode);
+            await actions([move(...start,0),{type:'pointerDown',button:0},move(start[0]+Math.round(x*t),start[1]+Math.round(y*t)),{type:'pointerUp',button:0}]);await frame();
+          }
+        }else{await actions([position(t)]);await frame();}
         const v=await js(`const e=document.getElementById('ecoTela'),g=framesSonda.getContext('2d'),x=arguments[0]*210,y=arguments[1]*128;
           g.drawImage(e,x,y,210,110);g.fillStyle='#112327';g.fillRect(x,y+110,210,18);
           g.fillStyle='#ebf1ed';g.font='12px Arial';g.fillText(arguments[2]+'  '+arguments[3],x+5,y+123);
           const s=ISO_ECO.stato();return [s.rot,s.fan,s.incl,...ISO_ECO._geo().mi.slice(0,2)].map(v=>Math.round(v*100)/100);`,col,row,label,t);
         traces.push(v);
       }
-      await actions([position(0),{type:'pointerUp',button:0}]);await frame();
+      if(!combined){await actions([position(0),{type:'pointerUp',button:0}]);await frame();}
       assert.ok(traces.every(a=>a.every(Number.isFinite)),view+' '+label);
-      assert.ok(traces.some((a,i)=>i && a.some((n,j)=>Math.abs(n-traces[0][j])>.1)),view+' '+label+' movimento assente');
+      if(!traces.some((a,i)=>i && a.some((n,j)=>Math.abs(n-traces[0][j])>.1)))anomalie.push(view+' '+label);
       summary.push(traces);
     }
     const jpg=await js("return framesSonda.toDataURL('image/jpeg',.66).split(',')[1]");
     for(let i=0;i<jpg.length;i+=16000)console.log('ECO_GESTI '+view+' '+i+' '+jpg.slice(i,i+16000));
     console.log('ECO_POSE '+view+' '+JSON.stringify(summary));
   }
+  assert.deepEqual(anomalie,[],'Trascinamenti senza movimento');
 }
 module.exports=sweep;
