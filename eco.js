@@ -993,7 +993,7 @@ function avvia() {
 
   /* ----- sezione ----- */
   let materiali = [], modelloQuadro = null, ultimaC = NaN, ultimaFase = NaN;
-  let raccordiPareti = [];
+  let volumeEco;
   let ultimaLesione, contrValvole, tagliValvole = [], superfici = [], valvoleAttuali = [];
   function preparaTaglio() {
     if (modelloQuadro !== G.q) {
@@ -1013,23 +1013,9 @@ function avvia() {
         mesh.attributo3d.needsUpdate = true;
       }
       if (!facce.length) continue;
-      const confini=['mio','atrio','vaso'].includes(mesh.tipo) ? [] : null;
-      const catene = taglia({pos:attuale.pos,tri:facce,nv:mesh.nv},P.o,P.n,false,confini);
-      if (catene.length) sezione.push({tipo:mesh.tipo,nome:mesh.nome,catene,confini,
-        pareti:mesh.tipo==='mio' ? sezioni.paretiAnnidate(catene,P) : []});
+      const catene = taglia({pos:attuale.pos,tri:facce,nv:mesh.nv},P.o,P.n);
+      if (catene.length) sezione.push({tipo:mesh.tipo,nome:mesh.nome,catene});
     }
-    // I bordi dell’atlante appartengono a mesh diverse agli osti. Ricomponi solo
-    // estremi coincidenti, poi cerca i lumi all’interno di un contorno miocardico.
-    const walls=sezione.filter(s=>['mio','atrio','vaso'].includes(s.tipo));
-    const myocardial=new Set();
-    const key=(p,j)=>p[j]+','+p[j+1]+','+p[j+2];
-    for(const s of walls)if(s.tipo==='mio')for(const ch of s.catene)
-      for(let j=0;j<ch.p.length;j+=3)myocardial.add(key(ch.p,j));
-    const loops=unisci(walls.flatMap(s=>s.catene),1e-6).filter(ch=>ch.chiusa);
-    raccordiPareti=sezioni.regioniParete(loops,P,ch=>{
-      for(let j=0;j<ch.p.length;j+=3)if(myocardial.has(key(ch.p,j)))return true;
-      return false;
-    });
     ultimaC = c; aggiornaEtichette(c); sporco3d = true;
   }
   function aggiornaValvole(c) {
@@ -1198,7 +1184,7 @@ function avvia() {
     if (!P) return;
     const c = contrazione(fase) * contr, w2 = masc.width, h2 = masc.height;
     aggiornaTessuti(c); aggiornaValvole(c);
-    mx.setTransform(1, 0, 0, 1, 0, 0); mx.globalCompositeOperation = 'source-over'; mx.fillStyle = '#000'; mx.fillRect(0, 0, w2, h2);
+    mx.setTransform(1, 0, 0, 1, 0, 0); mx.globalCompositeOperation = 'source-over'; mx.fillStyle = 'rgb(40,40,40)'; mx.fillRect(0, 0, w2, h2);
     mx.lineJoin = 'round';
     {   /* campo vicino: parete toracica (circa 1,5 cm), o fegato nella finestra sottocostale */
       const cm = G.Tr.cm * S * 0.5, r = 1.6 * cm;
@@ -1220,16 +1206,12 @@ function avvia() {
       mx.fillStyle='rgb(137,137,137)';mx.fill();
     }
     pareti(c);
-    mx.globalCompositeOperation = 'lighter'; mx.drawImage(pm, 0, 0, w2, h2); mx.globalCompositeOperation = 'source-over';
+    mx.drawImage(pm, 0, 0, w2, h2);
     /* Riflessione speculare: un'interfaccia perpendicolare al fascio rimanda molta energia alla sonda (bordo brillante),
        una parallela quasi nulla (perdita di segnale, tipica della parete laterale in quattro camere). */
     const lumi = [new Path2D(), new Path2D(), new Path2D()];
     for (const s of sezione) {
       if (s.tipo === 'valv') continue;   // le valvole sono ricostruite e animate più sotto
-      if (s.tipo === 'pap') {
-        mx.beginPath(); for (const cat of s.catene) if (cat.chiusa) traccia(mx, cat, c, 0.5);
-        mx.fillStyle = 'rgb(165,165,165)'; mx.fill('evenodd');
-      }
       if (s.tipo !== 'cor') for (const cat of s.catene) speculare(lumi, cat, c);
     }
     mx.lineCap = 'round';
@@ -1300,11 +1282,9 @@ function avvia() {
     studio.disegna({P,G,c,fase,les:lesione,valvole:valvoleAttuali,lembi:superfici,
       get parti() { return materiali.map(x=>x.campo.aggiorna(c)).concat(superfici.flat()); }});
   }
-  /* Parete = chiusura morfologica delle superfici tagliate: si dilatano di metà spessore (tratto spesso)
-     e si erodono della stessa misura. Lo spazio fra epicardio ed endocardio si riempie, le cavità restano nere.
-     Non dipende da come il modello d'origine chiude (o non chiude) le proprie superfici. */
-  const pm = document.createElement('canvas'), px2 = pm.getContext('2d', { willReadFrequently: true }); let buf = null, sil = null, per = null, sx = null;
-  /* erosione binaria con elemento quadrato di raggio R: distanza dal più vicino 0 lungo righe e colonne */
+  // Campi distinti per la materia, il sangue e la sagoma destinata al solo pericardio.
+  const pm = document.createElement('canvas'), px2 = pm.getContext('2d', {willReadFrequently:true});
+  let buf=null, sangue=null, sil=null, per=null, epicardio=null;
   /* erosione binaria con elemento quasi circolare: trasformata di distanza chamfer 3-4 (due passate) */
   let dt = null;
   function erosione(b, w, h, R) {
@@ -1329,58 +1309,56 @@ function avvia() {
   function pareti(c) {
     const k = 1 / 3, w = Math.ceil(W * k), h = Math.ceil(H * k);
     if (pm.width !== w || pm.height !== h) { pm.width = w; pm.height = h; buf = null; }
-    /* la chiusura deve coprire lo spessore di parete anche in sistole, quando la parete si ispessisce:
-       altrimenti al centro del miocardio resta un falso «buco» */
-    const R = Math.max(1, Math.round(0.052 * G.L * S * k * (1 + 0.7 * Math.max(0, c))));
-    px2.setTransform(1, 0, 0, 1, 0, 0); px2.globalCompositeOperation = 'source-over'; px2.fillStyle = '#000'; px2.fillRect(0, 0, w, h);
-    px2.strokeStyle = '#fff'; px2.fillStyle = '#fff'; px2.lineWidth = 2 * R + 1; px2.lineJoin = 'round'; px2.lineCap = 'round';
-    for (const s of sezione) {
-      if (s.tipo === 'valv' || s.tipo === 'cor' || s.tipo === 'pap') continue;
-      px2.beginPath(); for (const cat of s.catene) traccia(px2, cat, c, k); px2.stroke();
+    const n=w*h, sk=S*k;
+    if (!buf || buf.length!==n) {
+      buf=new Uint8Array(n); sangue=new Uint8Array(n); sil=new Uint8Array(n);
+      per=new Uint8Array(n); epicardio=new Uint8Array(n);
     }
-    let im = px2.getImageData(0, 0, w, h), D = im.data; const n = w * h;
-    if (!buf || buf.length !== n) { buf = new Uint8Array(n); sil = new Uint8Array(n); per = new Uint8Array(n); }
-    for (let i = 0; i < n; i++) buf[i] = D[i * 4] > 127 ? 1 : 0;
-    erosione(buf, w, h, R);
-    // Due superfici chiuse annidate delimitano il tessuto anche se spesso.
-    px2.fillStyle='#000'; px2.fillRect(0,0,w,h); px2.fillStyle='#fff';
-    for (const s of sezione) if (s.pareti.length) {
-      px2.beginPath(); for (const ch of s.pareti) traccia(px2,ch,c,k);
+    buf.fill(0); sangue.fill(0);
+    const mondo=[0,0,0], cur=[0,0,0], f=[0,0,0];
+    function riferimento(x,y,out){
+      for(let j=0;j<3;j++)out[j]=mondo[j]=P.o[j]+(x+.5-ox*k)/sk*P.u[j]+(y+.5-oy*k)/sk*P.d[j];
+      if(!c && !G.q.dil)return;
+      for(let it=0;it<14;it++){
+        deforma(G,out,c,f);
+        const dx=mondo[0]-f[0],dy=mondo[1]-f[1],dz=mondo[2]-f[2];
+        out[0]+=dx;out[1]+=dy;out[2]+=dz;
+        if(dx*dx+dy*dy+dz*dz<1e-8)break;
+      }
+    }
+    const next=[0,0,0];
+    for(let y=0;y<h;y++){
+      const d=(y+.5-oy*k)/sk;
+      if(d<0 || d>P.prof)continue;
+      const extent=Math.min(d*Math.tan(MEZZO),Math.sqrt(Math.max(0,P.prof*P.prof-d*d)))*sk;
+      const left=Math.max(0,Math.floor(ox*k-extent)-1),end=Math.min(w,Math.ceil(ox*k+extent)+1);
+      riferimento(left,y,cur);
+      for(let x=left;x<end;){
+        const step=Math.min(3,end-x);riferimento(x+step,y,next);
+        for(let j=0;j<step;j++){
+          const t=j/step,i=y*w+x+j,materiale=volumeEco.campiona(
+            cur[0]+t*(next[0]-cur[0]),cur[1]+t*(next[1]-cur[1]),cur[2]+t*(next[2]-cur[2]));
+          buf[i]=Number(materiale===root.EcoVolume.PARETE);
+          sangue[i]=Number(materiale===root.EcoVolume.SANGUE);
+        }
+        cur[0]=next[0];cur[1]=next[1];cur[2]=next[2];x+=step;
+      }
+    }
+    // L'aorta ha una sola superficie. Rendi la sola interfaccia nel suo piano.
+    px2.setTransform(1,0,0,1,0,0);px2.clearRect(0,0,w,h);
+    px2.strokeStyle='#fff';px2.fillStyle='#fff';px2.lineJoin='round';px2.lineCap='round';px2.lineWidth=1;
+    px2.beginPath();
+    for(const s of sezione)if(root.EcoVolume.superficieAortica(s.nome))
+      for(const ch of s.catene)traccia(px2,ch,c,k);
+    px2.stroke();
+    for(const s of sezione)if(s.tipo==='pap'){
+      px2.beginPath();for(const ch of s.catene)if(ch.chiusa)traccia(px2,ch,c,k);
       px2.fill('evenodd');
+      px2.beginPath();for(const ch of s.catene)if(!ch.chiusa)traccia(px2,ch,c,k);
+      px2.stroke();
     }
-    const tessuto=px2.getImageData(0,0,w,h).data;
-    for (let i=0;i<n;i++) if (tessuto[4*i]>127) buf[i]=1;
-    // Dove epicardio e lumi formano un dominio chiuso, il riempimento è dato
-    // dalle loro intersezioni reali. Sostituisce la chiusura morfologica locale.
-    if(raccordiPareti.length){
-      px2.fillStyle='#000';px2.fillRect(0,0,w,h);
-      for(const {outer,inner} of raccordiPareti){
-        px2.fillStyle='#808080';px2.beginPath();traccia(px2,outer,c,k);px2.fill();
-        px2.fillStyle='#fff';px2.beginPath();traccia(px2,outer,c,k);
-        for(const ch of inner)traccia(px2,ch,c,k);
-        px2.fill('evenodd');
-      }
-      const solid=px2.getImageData(0,0,w,h).data;
-      for(let i=0;i<n;i++){const value=solid[4*i];if(value>=126)buf[i]=value>=192?1:0;}
-    }
-    // Le superfici aperte agli osti restano utilizzabili. Due interfacce opposte
-    // delimitano il materiale lungo la riga o la colonna anche senza un loop chiuso.
-    const scans=sezioni.scansioni(w,h,.45*G.Tr.cm*S*k);
-    let owner=0;
-    for(const part of sezione){
-      if(!part.confini)continue;owner++;
-      const v=part.confini, id=part.tipo==='vaso'?-owner:owner;
-      for(let j=0;j<v.length;j+=6){
-        const a=sc3(v.slice(j,j+3)),b=sc3(v.slice(j+3,j+6));
-        scans.aggiungi(a[0]*k,a[1]*k,b[0]*k,b[1]*k,id);
-      }
-    }
-    const classificazione=scans.applica(buf);
-    /* muscoli papillari a parte: riempiti dove la sezione è chiusa, senza la chiusura che li salderebbe alla parete */
-    px2.fillStyle = '#000'; px2.fillRect(0, 0, w, h); px2.fillStyle = '#fff'; px2.strokeStyle = '#fff'; px2.lineWidth = 1.5;
-    for (const s of sezione) if (s.tipo === 'pap') for (const cat of s.catene) { px2.beginPath(); traccia(px2, cat, c, k); if (cat.chiusa) px2.fill(); else px2.stroke(); }
-    im = px2.getImageData(0, 0, w, h); D = im.data;
-    for (let i = 0; i < n; i++) if (D[i * 4] > 127) buf[i] = 1;
+    const im=px2.getImageData(0,0,w,h),D=im.data;
+    for(let i=0;i<n;i++)if(D[i*4+3]>100)buf[i]=1;
     const cmK = G.Tr.cm * S * k, Q = G.q;
     if (Q.ipert > 0) {
       // L'ispessimento concentrico si applica alle interfacce del solo VS.
@@ -1394,8 +1372,12 @@ function avvia() {
       }
     }
     /* sagoma del cuore (chiusura ampia: riempie le cavità), poi pericardio a distanza «versamento» */
-    sil.set(buf); const Rb = Math.round(0.3 * G.L * S * k); dilatazione(sil, w, h, Rb); erosione(sil, w, h, Rb);
-    for(let i=0;i<n;i++)if(classificazione[i]===2)sil[i]=1;
+    for(let i=0;i<n;i++){
+      if(buf[i])sangue[i]=0;
+      sil[i]=buf[i] || sangue[i];
+    }
+    const Rb=Math.round(.3*G.L*sk);
+    dilatazione(sil,w,h,Rb);erosione(sil,w,h,Rb);epicardio.set(sil);
     const e = Math.round((Q.vers || 0) / 10 * cmK), t = Math.max(1, Math.round(0.22 * cmK));
     per.set(sil); dilatazione(per, w, h, e + t); if (e > 0) dilatazione(sil, w, h, e);
     // La riflessione pericardica segue la superficie delle camere. Estenderla
@@ -1418,8 +1400,11 @@ function avvia() {
           (y > 0 && !buf[i - w]) || (y + 1 < h && !buf[i + w]);
         v = bordo ? 170 : 128;
       }
-      else v = per[i] && !sil[i] && bordoCardiaco[i*4]>60 ? 205 : sil[i] ? 0 : 40;
-      D[i * 4] = D[i * 4 + 1] = D[i * 4 + 2] = v; D[i * 4 + 3] = 255;
+      else v = per[i] && !sil[i] && bordoCardiaco[i*4]>60 ? 205 : 0;
+      const versamento=e>0 && sil[i] && !epicardio[i] && bordoCardiaco[i*4]>60;
+      D[i*4]=D[i*4+1]=D[i*4+2]=v;
+      D[i*4+3]=buf[i] || sangue[i] || v || versamento ? 255 : 0;
+
     }
     px2.putImageData(im, 0, 0);
   }
@@ -1437,7 +1422,7 @@ function avvia() {
     for (const [t, u, d] of posEt) {
       const x=ox+u*S, y=oy+d*S;
       const mx=Math.floor(x*pm.width/W),my=Math.floor(y*pm.height/H),pixel=my*pm.width+mx;
-      if(mx<0||my<0||mx>=pm.width||my>=pm.height||buf[pixel]||!sil[pixel])continue;
+      if(mx<0||my<0||mx>=pm.width||my>=pm.height||!sangue[pixel])continue;
       if (!sezioni.visibile(u,d,P,MEZZO,coste && ombre)) continue;
       cx.lineWidth = 3; cx.strokeStyle = 'rgba(0,0,0,.8)'; cx.strokeText(t, x, y); cx.fillStyle = '#ffd95e'; cx.fillText(t, x, y);
     }
@@ -1775,7 +1760,7 @@ function avvia() {
           ' · angolo acuto fascio–getto '+Math.round(angle)+'° · componente assiale al centro '+Math.round(-100*j.v*cos)+' cm/s (modello).';
       }else el.textContent='Nessun getto interseca il piano in questa fase.';
     }
-    lastColorLayer=colorRenderer.render(colorSettings,{P,ox,oy,S,W,H,w,h,wall,inside:sil,jets,phase:fase,dt:dtUltimo,caseKey:[idQuadro,lesione?.id,grado].join('/')});
+    lastColorLayer=colorRenderer.render(colorSettings,{P,ox,oy,S,W,H,w,h,wall,inside:sangue,jets,phase:fase,dt:dtUltimo,caseKey:[idQuadro,lesione?.id,grado].join('/')});
     cx.save();if(coste && ombre)ritagliaFinestra(cx);
     if(colore){cx.imageSmoothingEnabled=false;cx.drawImage(lastColorLayer,0,0,W,H);}
     if(consoleEco.mask()){
@@ -1991,6 +1976,7 @@ function avvia() {
           const m = salda(pos, g.index.array); m.nome = o.userData.sourceName || o.name.replace(/_/g, ' '); m.layer = o.userData.layer; m.asseEtichetta = o.userData.ecoTrunkAxis; m.tipo = tipoDi(m.nome); M.push(m);
         });
         G = reperi(M); if (!G) throw new Error('modello senza le quattro camere'); correggiSetto(M, G); V = valvole(M, G); G.V = V; G.Tr = torace(G); G.ossa = ossaM;
+        volumeEco=root.EcoVolume.costruisci(M,.08*G.Tr.cm);
         superfici=V.map(sezioni.lembi); superfici.flat().forEach(m=>{m.valvola=true;});
         scegliQuadro(idQuadro); aggiorna();
         root.ISO_ECO_ANATOMIA.collega($('#ecoIspeziona'), {

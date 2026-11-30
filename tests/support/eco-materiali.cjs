@@ -1,0 +1,43 @@
+/* Reperi nel piano in cm, lontani da lembi, papillari e contorni. Le classi
+   della fixture derivano dalle intersezioni triangolari in cinque direzioni
+   oblique, indipendenti dai tre assi del volume. 1 = sangue, 2 = parete. */
+const assert=require('node:assert/strict');
+const casi=require('./eco-materiali.json');
+module.exports=async function verifica({api,js,frame,wait,port}){
+  for(const version of process.env.ECO_MATERIAL_BASE?['491','492']:['492']){
+    const path=version==='491'?'material-base':'standalone';
+    await api('/url','POST',{url:'http://127.0.0.1:'+port+'/'+path+'.html'});
+    await wait(()=>js("return !!window.ISO_ECO?.stato().pronto && document.querySelector('#v-eco').dataset.torace==='1'"));
+    const totale={sangue:0,parete:0,falsiPieni:0,falsiVuoti:0};
+    for(const caso of casi){
+      await js(`ISO_ECO.vista(arguments[0].id);document.querySelector('#ecoZero').click();
+        const h=document.querySelector('#ecoOssa');if(h.classList.contains('on'))h.click();
+        for(const [id,value] of [['ecoRot',arguments[0].rot],['ecoFan',arguments[0].fan],['ecoInc',arguments[0].rock],['ecoCine',0]]){
+          const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event('input'));
+        }`,caso);
+      await frame();await frame();
+      const r=await js(`const caso=arguments[0],m=ISO_ECO._masc,g=ISO_ECO._geo(),c=m.getContext('2d');
+        const data=c.getImageData(0,0,m.width,m.height).data,r=[0,0,0,0];
+        for(const [u,d,tipo] of caso.points){
+          const x=Math.floor((g.apE[0]+(u-caso.ap[0])*g.cmPx)*m.width/g.W);
+          const y=Math.floor((g.apE[1]+(d-caso.ap[1])*g.cmPx)*m.height/g.H);
+          if(x<1||y<1||x+1>=m.width||y+1>=m.height)continue;
+          const v=data[4*(y*m.width+x)];r[tipo-1]++;
+          if(tipo===1 && v>=88)r[2]++;if(tipo===2 && v<88)r[3]++;
+        }return r;`,caso);
+      ['sangue','parete','falsiPieni','falsiVuoti'].forEach((k,i)=>totale[k]+=r[i]);
+      if(caso.fan===0 || caso.id==='a4c'){
+        const img=await js(`const c=document.createElement('canvas');c.width=360;c.height=238;
+          c.getContext('2d').drawImage(document.querySelector('#ecoTela'),0,0,c.width,c.height);
+          return c.toDataURL('image/jpeg',.75).split(',')[1];`);
+        console.log('ECO_MATERIALI_IMG_'+version+'_'+caso.id+'_'+caso.fan+' '+img);
+      }
+    }
+    console.log('ECO_MATERIALI_ESITO',version,JSON.stringify(totale));
+    if(version==='492'){
+      assert.ok(totale.sangue>200 && totale.parete>100);
+      assert.ok(totale.falsiPieni/totale.sangue<.025,JSON.stringify(totale));
+      assert.ok(totale.falsiVuoti/totale.parete<.035,JSON.stringify(totale));
+    }
+  }
+};

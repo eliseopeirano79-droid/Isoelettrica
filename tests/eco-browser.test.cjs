@@ -11,6 +11,9 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'iso-eco-')), standalone=path.join(temp,'eco.html');
   execFileSync('python3',[path.join(radice,'tools/esporta-eco-offline.py'),standalone]);
   const server=http.createServer((req,res)=>{
+    if(req.url==='/material-base.html' && process.env.ECO_MATERIAL_BASE){
+      res.setHeader('Content-Type','text/html');fs.createReadStream(process.env.ECO_MATERIAL_BASE).pipe(res);return;
+    }
     if(req.url==='/reference.html' && process.env.ECO_COMPARE_HTML){res.setHeader('Content-Type','text/html');fs.createReadStream(process.env.ECO_COMPARE_HTML).pipe(res);return;}
     if(req.url==='/standalone.html'){res.setHeader('Content-Type','text/html');fs.createReadStream(standalone).pipe(res);return;}
     const file=path.resolve(radice,'.'+new URL(req.url,'http://localhost').pathname);
@@ -55,7 +58,8 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
       }
       if(process.env.ECO_GESTI){
         await require('./support/eco-gesti.cjs')({api,js,frame},process.env.ECO_GESTI.split(','));
-        await api('','DELETE');sid=null;continue;
+        if(mode==='3d')await require('./support/eco-materiali.cjs')({api,js,frame,wait,port});
+      await api('','DELETE');sid=null;continue;
       }
       let idx=0;
       for(const id of views){
@@ -204,6 +208,7 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
           }
         }
       }
+      if(mode==='3d')await require('./support/eco-materiali.cjs')({api,js,frame,wait,port});
       await api('','DELETE');sid=null;
     }
   } finally {if(sid)await api('','DELETE').catch(()=>{});driver.kill();server.closeAllConnections();await new Promise(r=>server.close(r));fs.rmSync(temp,{recursive:true,force:true});}

@@ -256,3 +256,15 @@ test('L’arco aortico nominale è raggiungibile su tutta la finestra soprastern
   }
   assert.ok(campioni>=25);assert.ok(liberi/campioni>=.90,liberi+'/'+campioni);
 });
+
+test('Volume Eco: le cavità e gli osti sono attraversabili e il setto resta pieno',()=>{
+  const V=require('../ecocardio/volume.js'),volume=V.costruisci(M,.08*cm),label=p=>volume.campiona(...p);
+  for(const p of [G.cLV,G.cRV,G.cLA,G.cRA,...G.V.map(v=>v.c),[-.75,1.15,-.15],[.2129,.7751,.385],[-.323,1.204,.011]])
+    assert.equal(label(p),V.SANGUE);
+  const pv=E.orienta3(E.piano(G,'psax-pm'),0,0,0);
+  const mid=A.apE.map((v,i)=>v+.55*A.Lc*A.asse[i]),depth=scr(pv,mid)[1];
+  const proj=x=>pv.o.map((v,i)=>v+cm*(x*pv.u[i]+depth*pv.d[i]));
+  for(const x of [-5.50,-2.11,2.91])assert.equal(label(proj(x)),V.PARETE);
+  for(const x of [-4,0])assert.equal(label(proj(x)),V.SANGUE);
+  assert.equal(label([50,50,50]),V.ESTERNO);
+});
