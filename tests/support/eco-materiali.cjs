@@ -49,8 +49,8 @@ module.exports=async function verifica({api,js,frame,wait,port}){
     console.log('ECO_MATERIALI_ESITO',version,JSON.stringify(totale));
     if(version==='492'){
       assert.ok(totale.sangue>200 && totale.parete>100);
-      assert.ok(totale.falsiPieni/totale.sangue<.025,JSON.stringify(totale));
-      assert.ok(totale.falsiVuoti/totale.parete<.035,JSON.stringify(totale));
+      assert.deepEqual([totale.falsiPieni,totale.falsiVuoti],[0,0],
+        'Il segnale al centro dei campioni di riferimento deve rispettare il materiale: '+JSON.stringify(totale));
     }
   }
 };
