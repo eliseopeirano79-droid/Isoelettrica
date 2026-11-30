@@ -15,6 +15,10 @@ Aggiorna questa pagina alla fine di ogni sessione. Stati ammessi: `da fare` · `
 | 09 | Circolazione fetale e transizione neonatale | da fare | — | — |
 | 10 | Revisione clinica e tecnica (ricorrente) | in corso | 2026-09-23 | Revisione tecnica e limiti documentati. Nessuna certificazione indipendente di un cardiologo; verifica iPad non eseguita. |
 
+## Laboratorio Eco · 30 novembre 2026
+
+47.9 in revisione sulla PR 18, derivata dalla 47.8. La modalità guidata registra i movimenti della sonda, il Color proietta la velocità sul raggio locale e il riempimento delle pareti usa i lumi geometrici disponibili. Campionamento di 607 configurazioni e 6.677 confronti con il taglio integrale. Restano aperti revisione clinica, apparato sottovalvolare completo, flusso dei rami polmonari e verifica su iOS fisico. [Rapporto, immagini e pose riproducibili](reports/2026-11-30-eco-47-9.md)
+
 ## Laboratorio Eco · 26 novembre 2026
 
 La 47.8 aggiunge taglio in fase, superfici valvolari condivise, cinque finestre, studio biplano anatomico, archivio delle acquisizioni con selettore 2D/3D, PW, TDI anulare e Simpson biplano. La validazione clinica e su dispositivo fisico resta aperta. [Verifiche e limiti](reports/2026-11-26-eco-47-8.md)
