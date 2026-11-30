@@ -25,11 +25,13 @@ module.exports=async function verifica({api,js,frame,wait,port}){
           if(x<1||y<1||x+1>=m.width||y+1>=m.height)continue;
           const v=data[4*(y*m.width+x)];r[tipo-1]++;
           if(tipo===1 && v>=88 || tipo===2 && v<88){
-            r[tipo+1]++;errori.push([u,d,tipo,v,x/m.width,y/m.height]);
+            r[tipo+1]++;const px=(x+.5)/m.width,py=(y+.5)/m.height;
+            errori.push([u,d,tipo,v,px,py,ISO_ECO._materiale?.(px,py)]);
           }
         }return [r,errori];`,caso);
       ['sangue','parete','falsiPieni','falsiVuoti'].forEach((k,i)=>totale[k]+=r[0][i]);
       const key=caso.id+'_'+caso.fan;
+      if(r[1].length)console.log('ECO_MATERIALI_PUNTI',version,key,JSON.stringify(r[1]));
       if(version==='491')precedenti.set(key,r[1]);
       else if(precedenti.has(key)){
         const stessi=(a,b)=>a[0]===b[0] && a[1]===b[1];

@@ -41,6 +41,10 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
       const args=['--headless=new','--no-sandbox','--disable-dev-shm-usage','--window-size=1280,980'];
       args.push(...(mode==='3d'?['--use-angle=swiftshader','--enable-unsafe-swiftshader']:['--disable-webgl']));
       sid=(await request('/session','POST',{capabilities:{alwaysMatch:{browserName:'chrome','goog:chromeOptions':{args}}}})).sessionId;
+      if(process.env.ECO_MATERIAL_ONLY){
+        await require('./support/eco-materiali.cjs')({api,js,frame,wait,port});
+        break;
+      }
       await api('/url','POST',{url:'http://127.0.0.1:'+port+'/index.html'});
       await js("window.ecoErrors=[];window.addEventListener('error',e=>ecoErrors.push(e.message));window.addEventListener('unhandledrejection',e=>ecoErrors.push(String(e.reason)));document.querySelector('#nav [data-v=eco]').click()");
       await wait(()=>js("return document.querySelector('#v-eco').dataset.torace==='1' && !!window.ISO_ECO?.stato().pronto"));
@@ -58,8 +62,7 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
       }
       if(process.env.ECO_GESTI){
         await require('./support/eco-gesti.cjs')({api,js,frame},process.env.ECO_GESTI.split(','));
-        if(mode==='3d')await require('./support/eco-materiali.cjs')({api,js,frame,wait,port});
-      await api('','DELETE');sid=null;continue;
+        await api('','DELETE');sid=null;continue;
       }
       let idx=0;
       for(const id of views){
@@ -208,7 +211,6 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
           }
         }
       }
-      if(mode==='3d')await require('./support/eco-materiali.cjs')({api,js,frame,wait,port});
       await api('','DELETE');sid=null;
     }
   } finally {if(sid)await api('','DELETE').catch(()=>{});driver.kill();server.closeAllConnections();await new Promise(r=>server.close(r));fs.rmSync(temp,{recursive:true,force:true});}

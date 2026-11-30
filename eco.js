@@ -1396,7 +1396,7 @@ function avvia() {
           (y > 0 && !buf[i - w]) || (y + 1 < h && !buf[i + w]);
         v = bordo ? 170 : 128;
       }
-      else v = per[i] && !sil[i] && bordoCardiaco[i*4]>60 ? 205 : 0;
+      else v = !sangue[i] && per[i] && !sil[i] && bordoCardiaco[i*4]>60 ? 205 : 0;
       const versamento=e>0 && sil[i] && !epicardio[i] && bordoCardiaco[i*4]>60;
       D[i*4]=D[i*4+1]=D[i*4+2]=v;
       D[i*4+3]=buf[i] || sangue[i] || v || versamento ? 255 : 0;
@@ -2179,6 +2179,13 @@ function avvia() {
     disegna(); return $('#ecoTela').toDataURL('image/jpeg', .9);
   }
   root.ISO_ECO = { avviaCaso, acquisisciCaso, visibilitaCaso: on => { if (casoAvviato) mostra(on); }, _masc: masc, _color:()=>lastColorLayer, _fase: f => { fase = f; },
+    // Audit puntuale nella maschera prima di grana e riflessioni speculari.
+    _materiale(x,y){
+      const u=Math.floor(x*pm.width),v=Math.floor(y*pm.height);
+      if(!sangue || u<0 || v<0 || u>=pm.width || v>=pm.height)return null;
+      const i=v*pm.width+u,mask=px2.getImageData(u,v,1,1).data;
+      return [buf[i],sangue[i],mask[0],mask[3]];
+    },
     /* per i test: posizione della sonda sullo schermo (pixel della pagina) */
     _sonda: () => { if (!P) return null; const c = $('#eco3d').getBoundingClientRect(); if (local2d) { const q = root.ISO_ECO_2D.proietta(P.o, G.Tr, $('#eco3d').width, $('#eco3d').height); return [c.left + q[0] * c.width / $('#eco3d').width, c.top + q[1] * c.height / $('#eco3d').height]; } if (!cam) return null; const q = new T.Vector3().fromArray(P.o).project(cam); return [(q.x + 1) / 2 * c.width + c.left, (1 - q.y) / 2 * c.height + c.top]; },
     /* per i test: coordinate di schermo (pixel della tela) di un punto 3D, assi e scala */

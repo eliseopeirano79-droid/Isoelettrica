@@ -26,11 +26,29 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/eco-base" FETCH_HEAD
           python3 "$RUNNER_TEMP/eco-base/tools/esporta-eco-offline.py" "$RUNNER_TEMP/eco-base.html"
           echo "ECO_COMPARE_HTML=$RUNNER_TEMP/eco-base.html" >> "$GITHUB_ENV"
+      - run: npm test
+
+  materiali:
+    if: github.head_ref == 'feat/eco-esperienza-47-9'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepara il confronto con la 47.9.1
+        run: |
           git fetch --depth=1 origin ef7973b7182c972c4f4289d2c0117bd577b3dce2
           git worktree add --detach "$RUNNER_TEMP/eco-491" FETCH_HEAD
           python3 "$RUNNER_TEMP/eco-491/tools/esporta-eco-offline.py" "$RUNNER_TEMP/eco-491.html"
           echo "ECO_MATERIAL_BASE=$RUNNER_TEMP/eco-491.html" >> "$GITHUB_ENV"
-      - run: npm test
+      - run: node --test tests/eco-browser.test.cjs
+        env:
+          ECO_MATERIAL_ONLY: 1
 
   sonda:
     if: github.head_ref == 'feat/eco-esperienza-47-9'
