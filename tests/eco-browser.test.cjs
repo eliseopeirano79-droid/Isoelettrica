@@ -147,6 +147,15 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
       assert.equal(await js("return [...document.querySelectorAll('#ecoViste [data-v]')].length"),15);
       assert.deepEqual(await js("return performance.getEntriesByType('resource').map(e=>e.name).filter(n=>/^https?:/.test(n) && !n.endsWith('favicon.ico'))"),[]);
       if(mode==='3d'){
+        await js("document.getElementById('ecoImmersiva').click();");await frame();
+        assert.equal(await js("return document.getElementById('ecoImmersiva').getAttribute('aria-pressed')"),'true');
+        if(process.env.ECO_COMPARE_HTML){
+          const photo=await api('/goog/cdp/execute','POST',{cmd:'Page.captureScreenshot',params:{format:'jpeg',quality:54}});
+          console.log('ECO479_CONSOLE_JPEG '+photo.data);
+        }
+        await js("document.getElementById('ecoImmersiva').click();document.getElementById('ecoDiagnostica').open=true;document.getElementById('ecoAuditBordi').click();");await frame();
+        assert.match(await js("return document.getElementById('ecoDiagEsito').textContent"),/incroci interni/);
+        await js("document.getElementById('ecoAuditBordi').click();document.getElementById('ecoDiagnostica').open=false;");
         // Il confronto usa uno stesso settore fisico, identica posa, cine e risoluzione.
         const versions=process.env.ECO_COMPARE_HTML ? ['479','478'] : ['479'];
         for(const version of versions){
@@ -173,15 +182,15 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
             assert.equal(await js("return ISO_ECO.stato().fan"),-6);
             await js("document.querySelector('button[data-mode=guida]').click()");
             assert.ok(await js("return document.querySelectorAll('#ecoAcquisizioni figure').length>0"));
-            if(process.env.ECO_COMPARE_HTML){
+          }
+          if(process.env.ECO_COMPARE_HTML){
               await js("ISO_ECO.vista('a4c');document.getElementById('ecoZero').click();");
               for(const angle of [0,-2,-4,-6,-8,-10,-12]){
                 await js("for(const [id,value] of [['ecoFan',arguments[0]],['ecoCine',510]]){const e=document.getElementById(id);e.value=value;e.dispatchEvent(new Event('input'));}",angle);
                 await frame();
                 const image=await js("const c=document.createElement('canvas');c.width=420;c.height=269;c.getContext('2d').drawImage(document.getElementById('ecoTela'),0,0,420,269);return c.toDataURL('image/jpeg',.67).split(',')[1]");
-                console.log('ECO479_CINE_'+Math.abs(angle)+' '+image);
+                console.log('ECO479_CINE_'+version+'_'+Math.abs(angle)+' '+image);
               }
-            }
           }
         }
       }

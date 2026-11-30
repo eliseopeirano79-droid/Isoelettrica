@@ -101,7 +101,7 @@
     learn.append(exercise,node('p','','Ferma la sistole e segui il getto dalla mitrale verso l’atrio sinistro. In diastole il riempimento procede verso il ventricolo.'));color.append(learn);
     controls.prepend(color);
     const debug=details('Diagnostica geometrica');debug.id='ecoDiagnostica';
-    debug.innerHTML+='<div class="eco-diag-checks"><label><input id="ecoContorni" type="checkbox"> Contorni e segmenti aperti</label><label><input id="ecoMesh" type="checkbox"> Triangoli 3D</label><label><input id="ecoMask" type="checkbox"> Tessuti esclusi dal Color</label></div><pre id="ecoPoseInfo"></pre><button id="ecoSalvaPosa">Salva configurazione JSON</button><label class="eco-import">Riapri configurazione <input type="file" id="ecoApriPosa" accept=".json,application/json"></label><output id="ecoReplayEsito"></output>';
+    debug.innerHTML+='<div class="eco-diag-checks"><label><input id="ecoContorni" type="checkbox"> Contorni e segmenti aperti</label><label><input id="ecoMesh" type="checkbox"> Triangoli 3D</label><label><input id="ecoMask" type="checkbox"> Tessuti esclusi dal Color</label></div><label><input type="checkbox" id="ecoAuditBordi"> Confronta bordi e incroci</label><output id="ecoDiagEsito"></output><pre id="ecoPoseInfo"></pre><button id="ecoSalvaPosa">Salva configurazione JSON</button><label class="eco-import">Riapri configurazione <input type="file" id="ecoApriPosa" accept=".json,application/json"></label><output id="ecoReplayEsito"></output>';
     controls.append(debug);$('#ecoMesh').onchange=e=>api.wire(e.target.checked);
     $('#ecoSalvaPosa').onclick=()=>{const p=api.record();if(!p)return;const url=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'})),a=node('a');a.href=url;a.download='isoelettrica-posa.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);};
     $('#ecoApriPosa').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>100000)throw Error();if(!api.restore(JSON.parse(await file.text())))throw Error();$('#ecoReplayEsito').textContent='Configurazione ripristinata.';}catch{$('#ecoReplayEsito').textContent='Configurazione incompatibile.';}e.target.value='';};
@@ -110,7 +110,7 @@
     header.querySelector('.eco-mode').onclick=e=>{
       const mode=e.target.dataset.mode;if(!mode || mode===panel.dataset.mode)return;
       guided=mode==='guida';panel.dataset.mode=mode;
-      if(!guided){$('#ecol-vectors').checked=false;opts.vectors=false;$('#ecoMesh').checked=false;api.wire(false);lines.checked=false;mask.checked=false;debug.open=false;oldLabels=$('#ecoEt').classList.contains('on');oldGhost=$('[data-s="fantasma"]').classList.contains('on');}
+      if(!guided){$('#ecol-vectors').checked=false;opts.vectors=false;$('#ecoMesh').checked=false;api.wire(false);lines.checked=false;mask.checked=false;$('#ecoAuditBordi').checked=false;debug.open=false;oldLabels=$('#ecoEt').classList.contains('on');oldGhost=$('[data-s="fantasma"]').classList.contains('on');}
       toggle('#ecoEt',guided&&oldLabels);toggle('[data-s="fantasma"]',guided&&oldGhost);
       api.highlight(guided?select.value:'');for(const b of header.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
     };
@@ -133,7 +133,7 @@
       }
       if(debug.open){const fmt=v=>v.map(x=>x.toFixed(3)).join(', ');info.textContent='Origine '+fmt(p.o)+'\nNormale '+fmt(p.n)+'\nRotazione '+p.rot+'° · Ventaglio '+p.fan+'° · Bascula '+p.incl+'°\n'+p.loops+' componenti · '+p.open+' contorni aperti (inclusi osti e giunzioni)';}
     }
-    return {update,colorPanel:color,inputs,refreshLegend,ideal:()=>guided&&ideals.checked,contours:()=>debug.open&&lines.checked,mask:()=>debug.open&&mask.checked,highlight:()=>guided?select.value:''};
+    return {update,colorPanel:color,inputs,refreshLegend,ideal:()=>guided&&ideals.checked,audit:()=>debug.open&&$('#ecoAuditBordi').checked,contours:()=>debug.open&&lines.checked,mask:()=>debug.open&&mask.checked,highlight:()=>guided?select.value:''};
   }
   root.EcoConsole={collega};
 })(globalThis);

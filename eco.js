@@ -1196,7 +1196,7 @@ function avvia() {
     }
     cx.globalCompositeOperation='source-over';
     if (colore || consoleEco.mask()) disegnaColore(c);
-    if (consoleEco.contours() || consoleEco.highlight()) contorniDiagnostici(c);
+    if (consoleEco.contours() || consoleEco.highlight() || consoleEco.audit()) contorniDiagnostici(c);
 
     cx.restore(); cx.globalCompositeOperation = 'source-over';
     if (mmodo && !pausa) campionaMM(dtUltimo);      // prima delle sovrimpressioni: si campiona solo l'immagine
@@ -1690,10 +1690,28 @@ function avvia() {
   const names={VS:/^Left ventricle/,VD:/^Right ventricle/,AS:/^Left atrium/,AD:/^Right atrium/,Ao:/^Ascending aorta/,AP:/^Pulmonary trunk/};
   function contorniDiagnostici(c){
     const focus=names[consoleEco.highlight()];cx.save();cx.lineWidth=1.5;
+    const audit=consoleEco.audit(), paths=[];
+    if(audit && buf){
+      // Confronto diretto fra il bordo raster del tessuto e il taglio triangolare.
+      cx.fillStyle='#de63ca';
+      const w=pm.width,h=pm.height;
+      for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+        const i=y*w+x;if(buf[i] && (!buf[i-1] || !buf[i+1] || !buf[i-w] || !buf[i+w]))cx.fillRect(x*3,y*3,2,2);
+      }
+    }
     for(const s of sezione)for(const ch of s.catene){
-      if(!consoleEco.contours() && !focus?.test(s.nome))continue;
+      if(!audit && !consoleEco.contours() && !focus?.test(s.nome))continue;
       cx.strokeStyle=focus?.test(s.nome)?'#6affc7':ch.chiusa?'#5ed1ef':'#ffad60';cx.beginPath();traccia(cx,ch,c,1);cx.stroke();
-      if(consoleEco.contours() && !ch.chiusa){for(const j of [0,ch.p.length-3]){const q=sc3(ch.p.subarray(j,j+3));cx.fillStyle='#ffad60';cx.fillRect(q[0]-2,q[1]-2,4,4);}}
+      if((consoleEco.contours() || audit) && !ch.chiusa){for(const j of [0,ch.p.length-3]){const q=sc3(ch.p.subarray(j,j+3));cx.fillStyle='#ffad60';cx.fillRect(q[0]-2,q[1]-2,4,4);}}
+      if(audit && ['mio','atrio','vaso','pap'].includes(s.tipo)){
+        const xy=[];for(let j=0;j<ch.p.length;j+=3)xy.push(sc3(ch.p.subarray(j,j+3)));
+        if(ch.chiusa)xy.push(xy[0]);paths.push(xy);
+      }
+    }
+    if(audit){
+      const hits=sezioni.incrociPropri(paths);
+      cx.strokeStyle='#fff05a';for(const [x,y] of hits){cx.beginPath();cx.arc(x,y,4,0,2*Math.PI);cx.stroke();}
+      $('#ecoDiagEsito').textContent=hits.length+' incroci interni ai segmenti. Giallo = incrocio da rivedere; magenta = bordo del tessuto raster; azzurro = contorno chiuso; arancio = contorno aperto.';
     }
     cx.restore();
   }

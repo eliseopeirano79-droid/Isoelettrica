@@ -45,3 +45,7 @@ test('Color: il segnale non riappare oltre una parete della fetta e la convergen
   wall[4*10+2]=1;assert.equal(C.blocked(j,2,7,2.5,7.5,wall,10,10,same,same),true);
   assert.ok(C.sample(j,2,1.2)<0);assert.equal(C.sample(j,2,.1),0);
 });
+
+test('Diagnostica dei contorni: un incrocio proprio viene distinto da una giunzione comune',()=>{
+  assert.deepEqual(S.incrociPropri([[[0,0],[8,8]],[[0,8],[8,0]],[[8,0],[9,2]]],2),[[4,4]]);
+});

@@ -147,6 +147,30 @@
     return loops.filter(a=>!a.parent && a.children.length && miocardio(a.ch) && a.children.some(b=>miocardio(b.ch)))
       .map(a=>{const inner=[];function visit(n){for(const child of n.children){inner.push(child.ch);visit(child);}}visit(a);return {outer:a.ch,inner};});
   }
+  // Griglia nel piano immagine. Gli estremi coincidenti alle giunzioni sono leciti.
+  function incrociPropri(paths,cellSize=12){
+    const cells=new Map(),events=[];
+    for(const points of paths)for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i],dx=b[0]-a[0],dy=b[1]-a[1],tested=new Set();
+      for(let y=Math.floor(Math.min(a[1],b[1])/cellSize);y<=Math.floor(Math.max(a[1],b[1])/cellSize);y++)
+        for(let x=Math.floor(Math.min(a[0],b[0])/cellSize);x<=Math.floor(Math.max(a[0],b[0])/cellSize);x++){
+          const key=x+','+y,bin=cells.get(key)||[];
+          for(const other of bin){
+            if(tested.has(other))continue;tested.add(other);
+            const [c,d]=other,sx=d[0]-c[0],sy=d[1]-c[1],det=dx*sy-dy*sx;
+            if(Math.abs(det)<1e-7)continue;
+            const rx=c[0]-a[0],ry=c[1]-a[1],t=(rx*sy-ry*sx)/det,u=(rx*dy-ry*dx)/det;
+            if(t>1e-5 && t<1-1e-5 && u>1e-5 && u<1-1e-5)events.push([a[0]+t*dx,a[1]+t*dy]);
+          }
+        }
+      const segment=[a,b];
+      for(let y=Math.floor(Math.min(a[1],b[1])/cellSize);y<=Math.floor(Math.max(a[1],b[1])/cellSize);y++)
+        for(let x=Math.floor(Math.min(a[0],b[0])/cellSize);x<=Math.floor(Math.max(a[0],b[0])/cellSize);x++){
+          const key=x+','+y;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(segment);
+        }
+    }
+    return events;
+  }
   function paretiAnnidate(catene,P){return regioniParete(catene,P).flatMap(r=>[r.outer,...r.inner]);}
   // La normale a un anello deformato è perpendicolare alle tangenti deformate.
   function anelloAttuale(v,G,c,deforma){
@@ -165,5 +189,5 @@
     const bin=Math.min(ombre.length-1,Math.floor((ang+mezzo)/(2*mezzo)*ombre.length));
     return r<=ombre[bin];
   }
-  return {movimento,lembi,animaLembo,paretiAnnidate,regioniParete,anelloAttuale,visibile};
+  return {movimento,lembi,animaLembo,incrociPropri,paretiAnnidate,regioniParete,anelloAttuale,visibile};
 });
