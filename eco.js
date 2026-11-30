@@ -1039,7 +1039,7 @@ function avvia() {
     if (!G) return;
     const D = Math.PI / 180; if (!posa) posa = piano(G, idVista); if (!bersP) bersP = piano(G, idVista);
     P = orienta3(posa, rot * D, fan * D, incl * D); if (profUtente) P.prof = profUtente * G.Tr.cm;
-    taglioFegato = fegatoM.flatMap(m => taglia(m, P.o, P.n).filter(ch => ch.chiusa));
+    taglioFegato = fegatoM.map(m => taglia(m, P.o, P.n).filter(ch => ch.chiusa));
     preparaTaglio(); aggiornaTessuti(profonditaAuto === null && !profUtente ? 0 : contrazione(fase)*contr);
     if (!profUtente) {
       if (profonditaAuto === null) profonditaAuto = profonditaSezione(sezione, P, G, MEZZO, true, idVista);
@@ -1191,19 +1191,12 @@ function avvia() {
       const gr = mx.createRadialGradient(ox * 0.5, oy * 0.5, 0, ox * 0.5, oy * 0.5, r); gr.addColorStop(0, 'rgb(95,95,95)'); gr.addColorStop(0.85, 'rgb(55,55,55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
       mx.fillStyle = gr; mx.beginPath(); mx.moveTo(ox * 0.5, oy * 0.5); mx.arc(ox * 0.5, oy * 0.5, r, Math.PI / 2 - MEZZO, Math.PI / 2 + MEZZO); mx.closePath(); mx.fill();
     }
-    if (taglioFegato.length) {
-      // The liver is fixed to the thorax. Use the true intersection with the
-      // beam, independent of the selected preset and of myocardial contraction.
-      mx.beginPath();
-      for (const cat of taglioFegato) {
-        for (let i=0;i<cat.p.length;i+=3) {
-          const w=[cat.p[i]-P.o[0],cat.p[i+1]-P.o[1],cat.p[i+2]-P.o[2]];
-          const x=(ox+dot(w,P.u)*S)*.5,y=(oy+dot(w,P.d)*S)*.5;
-          if(i)mx.lineTo(x,y);else mx.moveTo(x,y);
-        }
-        mx.closePath();
-      }
-      mx.fillStyle='rgb(137,137,137)';mx.fill();
+    // Ogni segmento epatico occupa un volume proprio. Un segmento vicino
+    // non può cancellarlo per effetto del verso arbitrario dei suoi contorni.
+    mx.fillStyle='rgb(137,137,137)';
+    for(const contorni of taglioFegato)if(contorni.length){
+      mx.beginPath();for(const ch of contorni)traccia(mx,ch,c,.5);
+      mx.fill('evenodd');
     }
     pareti(c);
     mx.drawImage(pm, 0, 0, w2, h2);
@@ -1326,11 +1319,14 @@ function avvia() {
         if(dx*dx+dy*dy+dz*dz<1e-8)break;
       }
     }
-    const next=[0,0,0];
+    const next=[0,0,0],halo=.3*G.L+((G.q.vers||0)/10+.22)*G.Tr.cm;
+    // Campiona anche oltre il settore visibile: il bordo del fascio non
+    // deve diventare una superficie pericardica nella dilatazione successiva.
     for(let y=0;y<h;y++){
       const d=(y+.5-oy*k)/sk;
-      if(d<0 || d>P.prof)continue;
-      const extent=Math.min(d*Math.tan(MEZZO),Math.sqrt(Math.max(0,P.prof*P.prof-d*d)))*sk;
+      if(d < -halo || d>P.prof+halo)continue;
+      const r=P.prof+halo;
+      const extent=Math.min(Math.max(0,d)*Math.tan(MEZZO)+2*halo,Math.sqrt(Math.max(0,r*r-d*d)))*sk;
       const left=Math.max(0,Math.floor(ox*k-extent)-1),end=Math.min(w,Math.ceil(ox*k+extent)+1);
       riferimento(left,y,cur);
       for(let x=left;x<end;){

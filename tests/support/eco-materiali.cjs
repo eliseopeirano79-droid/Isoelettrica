@@ -4,6 +4,7 @@
 const assert=require('node:assert/strict');
 const casi=require('./eco-materiali.json');
 module.exports=async function verifica({api,js,frame,wait,port}){
+  const precedenti=new Map();
   for(const version of process.env.ECO_MATERIAL_BASE?['491','492']:['492']){
     const path=version==='491'?'material-base':'standalone';
     await api('/url','POST',{url:'http://127.0.0.1:'+port+'/'+path+'.html'});
@@ -17,16 +18,26 @@ module.exports=async function verifica({api,js,frame,wait,port}){
         }`,caso);
       await frame();await frame();
       const r=await js(`const caso=arguments[0],m=ISO_ECO._masc,g=ISO_ECO._geo(),c=m.getContext('2d');
-        const data=c.getImageData(0,0,m.width,m.height).data,r=[0,0,0,0];
+        const data=c.getImageData(0,0,m.width,m.height).data,r=[0,0,0,0],errori=[];
         for(const [u,d,tipo] of caso.points){
           const x=Math.floor((g.apE[0]+(u-caso.ap[0])*g.cmPx)*m.width/g.W);
           const y=Math.floor((g.apE[1]+(d-caso.ap[1])*g.cmPx)*m.height/g.H);
           if(x<1||y<1||x+1>=m.width||y+1>=m.height)continue;
           const v=data[4*(y*m.width+x)];r[tipo-1]++;
-          if(tipo===1 && v>=88)r[2]++;if(tipo===2 && v<88)r[3]++;
-        }return r;`,caso);
-      ['sangue','parete','falsiPieni','falsiVuoti'].forEach((k,i)=>totale[k]+=r[i]);
-      if(caso.fan===0 || caso.id==='a4c'){
+          if(tipo===1 && v>=88 || tipo===2 && v<88){
+            r[tipo+1]++;errori.push([u,d,tipo,v,x/m.width,y/m.height]);
+          }
+        }return [r,errori];`,caso);
+      ['sangue','parete','falsiPieni','falsiVuoti'].forEach((k,i)=>totale[k]+=r[0][i]);
+      const key=caso.id+'_'+caso.fan;
+      if(version==='491')precedenti.set(key,r[1]);
+      else if(precedenti.has(key)){
+        const stessi=(a,b)=>a[0]===b[0] && a[1]===b[1];
+        const risolti=precedenti.get(key).filter(p=>!r[1].some(q=>stessi(p,q)));
+        const residui=r[1].filter(p=>!precedenti.get(key).some(q=>stessi(p,q)));
+        if(risolti.length || residui.length)console.log('ECO_MATERIALI_DELTA',key,JSON.stringify({risolti,residui}));
+      }
+      if(caso.fan===0 || caso.id==='a4c' || caso.id==='sub-vci' || caso.id==='rv-out'){
         const img=await js(`const c=document.createElement('canvas');c.width=360;c.height=238;
           c.getContext('2d').drawImage(document.querySelector('#ecoTela'),0,0,c.width,c.height);
           return c.toDataURL('image/jpeg',.75).split(',')[1];`);

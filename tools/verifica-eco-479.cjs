@@ -5,19 +5,7 @@
 const fs=require('node:fs'),path=require('node:path');
 const E=require('../eco.js'),S=require('../ecocardio/sezioni.js'),C=require('../ecocardio/color.js');
 const dot=(a,b)=>a.reduce((r,x,i)=>r+x*b[i],0);
-function carica(nome){
-  const bytes=fs.readFileSync(path.join(__dirname,'../prototipo-cuore',nome)),len=bytes.readUInt32LE(12);
-  const doc=JSON.parse(bytes.subarray(20,20+len)),bin=bytes.subarray(28+len);
-  function leggi(id){
-    const a=doc.accessors[id],view=doc.bufferViews[a.bufferView];
-    const T={5123:Uint16Array,5125:Uint32Array,5126:Float32Array}[a.componentType];
-    return new T(bin.buffer,bin.byteOffset+(view.byteOffset||0)+(a.byteOffset||0),a.count*(a.type==='VEC3'?3:1));
-  }
-  return doc.nodes.filter(n=>n.mesh!==undefined).map(n=>{
-    const p=doc.meshes[n.mesh].primitives[0],nome=n.extras?.sourceName||n.name.replaceAll('_',' ');
-    return {...E.salda(leggi(p.attributes.POSITION),leggi(p.indices)),nome,tipo:E.tipoDi(nome),layer:n.extras?.layer,asseEtichetta:n.extras?.ecoTrunkAxis};
-  });
-}
+const carica=require('./leggi-glb-eco.cjs');
 const M=carica('heart-eco.glb'),G=E.reperi(M);E.correggiSetto(M,G);G.V=E.valvole(M,G);G.Tr=E.torace(G);
 G.ossa=carica('torace-eco.glb').filter(m=>['osso','cartilagine'].includes(m.layer));
 const tissues=M.filter(m=>/^(Left ventricle|Right ventricle|Left atrium|Right atrium|Ascending aorta|Pulmonary trunk|Aortic arch|.*papillary)/i.test(m.nome));
