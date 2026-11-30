@@ -7,7 +7,7 @@ const os=require('node:os');
 const radice=path.join(__dirname,'..');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const listen=s=>new Promise((ok,no)=>s.once('error',no).listen(0,'127.0.0.1',()=>ok(s.address().port)));
-test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip:!process.env.GITHUB_ACTIONS && !process.env.ECO_BROWSER_TEST,timeout:300000},async()=>{
+test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip:!process.env.GITHUB_ACTIONS && !process.env.ECO_BROWSER_TEST,timeout:process.env.ECO_GESTI?720000:300000},async()=>{
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'iso-eco-')), standalone=path.join(temp,'eco.html');
   execFileSync('python3',[path.join(radice,'tools/esporta-eco-offline.py'),standalone]);
   const server=http.createServer((req,res)=>{
@@ -34,7 +34,7 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
   const frame=()=>api('/execute/async','POST',{script:'const end=arguments[arguments.length-1]; requestAnimationFrame(()=>requestAnimationFrame(()=>end(true)));',args:[]});
   try {
     await wait(async()=>{if(startup)throw startup;try{return !!(await request('/status')).ready;}catch{return false;}});
-    for(const mode of ['3d','2d']){
+    for(const mode of (process.env.ECO_GESTI?['3d']:['3d','2d'])){
       const args=['--headless=new','--no-sandbox','--disable-dev-shm-usage','--window-size=1280,980'];
       args.push(...(mode==='3d'?['--use-angle=swiftshader','--enable-unsafe-swiftshader']:['--disable-webgl']));
       sid=(await request('/session','POST',{capabilities:{alwaysMatch:{browserName:'chrome','goog:chromeOptions':{args}}}})).sessionId;
@@ -52,6 +52,10 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
         await js("document.querySelector('#ecoMappa').click()");await frame();
         assert.equal(await js('return ISO_ECO.stato().localizzatore'),'3d');
         assert.deepEqual(await js('return ISO_ECO._geo().mi'),start);
+      }
+      if(process.env.ECO_GESTI){
+        await require('./support/eco-gesti.cjs')({api,js,frame},process.env.ECO_GESTI.split(','));
+        await api('','DELETE');sid=null;continue;
       }
       let idx=0;
       for(const id of views){
