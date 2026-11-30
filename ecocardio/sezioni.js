@@ -152,6 +152,7 @@
   // libero racchiuso da due interfacce dello stesso organo lungo entrambi gli assi.
   function scansioni(w,h,diametroVasale=Infinity){
     const rows=Array.from({length:h},()=>[]),cols=Array.from({length:w},()=>[]);
+    const diagonali=Array.from({length:w+h-1},()=>[]),antidiagonali=Array.from({length:w+h-1},()=>[]);
     function inserisci(lines,p,q,a,b,sign,owner){
       if(p===q)return;
       const lo=Math.max(0,Math.ceil(Math.min(p,q)-.5)),end=Math.min(lines.length,Math.ceil(Math.max(p,q)-.5));
@@ -160,8 +161,10 @@
     function aggiungi(x,y,u,v,owner){
       inserisci(rows,y,v,x,u,Math.sign(v-y),owner);
       inserisci(cols,x,u,y,v,Math.sign(x-u),owner);
+      inserisci(diagonali,y-x+w-.5,v-u+w-.5,x,u,Math.sign(v-y-u+x),owner);
+      inserisci(antidiagonali,y+x-.5,v+u-.5,x,u,Math.sign(v-y+u-x),owner);
     }
-    function leggi(lines,limit,write){
+    function leggi(lines,limit,write,scala=1){
       for(let line=0;line<lines.length;line++){
         const events=lines[line];events.sort((a,b)=>a[0]-b[0]);let last=null;
         for(let j=0;j<events.length;){
@@ -172,7 +175,7 @@
             // Un vaso con una sola superficie rappresenta il contorno del sangue.
             // Una corda larga fra due facce dello stesso vaso non è parete miocardica.
             const stesso=id!==0 && id===last[2];
-            const lumeVaso=stesso && id<0 && e[0]-last[0]>diametroVasale;
+            const lumeVaso=stesso && id<0 && (e[0]-last[0])*scala>diametroVasale;
             const kind=lumeVaso || sign<0?-1:1,owner=kind<0 && stesso?Math.abs(id):0;
             const lo=Math.max(0,Math.ceil(last[0]-.5)),end=Math.min(limit,Math.ceil(e[0]-.5));
             for(let n=lo;n<end;n++)write(line,n,kind,owner);
@@ -182,14 +185,25 @@
       }
     }
     function applica(mask){
-      const result=new Int8Array(w*h),ownerX=new Uint16Array(w*h);
-      leggi(rows,w,(y,x,kind,owner)=>{const i=y*w+x;result[i]=kind;ownerX[i]=owner;});
-      leggi(cols,h,(x,y,kind,owner)=>{
-        const i=y*w+x,other=result[i];
-        if(other && other!==kind){result[i]=0;return;}
-        result[i]=kind<0 && owner && owner===ownerX[i]?2:kind;
-      });
-      for(let i=0;i<result.length;i++)if(result[i])mask[i]=result[i]===1?1:0;
+      const result=new Int8Array(w*h),voti=new Int8Array(w*h);
+      const primoLume=new Uint16Array(w*h),confermaLume=new Uint8Array(w*h);
+      function vota(x,y,kind,owner){
+        if(y<0 || y>=h)return;
+        const i=y*w+x;voti[i]+=kind;
+        if(!owner)return;
+        if(primoLume[i]===owner)confermaLume[i]=1;
+        else if(!primoLume[i])primoLume[i]=owner;
+      }
+      leggi(rows,w,(y,x,kind,id)=>vota(x,y,kind,id));
+      leggi(cols,h,(x,y,kind,id)=>vota(x,y,kind,id));
+      leggi(diagonali,w,(l,x,kind,id)=>vota(x,l-w+1+x,kind,id),Math.SQRT2);
+      leggi(antidiagonali,w,(l,x,kind,id)=>vota(x,l-x,kind,id),Math.SQRT2);
+      // Un solo intervallo fra superfici aperte non basta per tracciare un muro
+      // rettilineo fino al margine di una riga. Le zone ambigue restano al contorno locale.
+      for(let i=0;i<result.length;i++){
+        if(voti[i]>=2){mask[i]=1;result[i]=1;}
+        else if(voti[i]<=-2){mask[i]=0;result[i]=confermaLume[i]?2:-1;}
+      }
       return result;
     }
     return {aggiungi,applica};

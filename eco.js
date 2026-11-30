@@ -1494,6 +1494,8 @@ function avvia() {
       return Math.hypot(e.clientX - sx, e.clientY - sy) < 46 ? 'presa' : 'orbita';      // tocco vicino alla sonda: la si afferra
     };
     c.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      if(G && sporcoP){aggiorna();sporcoP=false;revision++;}
       c.setPointerCapture(e.pointerId); punti.set(e.pointerId, [e.clientX, e.clientY]);
       if (punti.size >= 2) { const [a, b] = [...punti.values()]; dist0 = Math.hypot(a[0] - b[0], a[1] - b[1]); r0 = raggio; modo = 'zoom'; return; }
       const scelta = $('#ecoManovra').value;
@@ -1519,7 +1521,10 @@ function avvia() {
       if (!punti.size) { modo=null; ult=null; }
       c.classList.toggle('presa', !!punti.size && modo!=='orbita');
     };
-    c.addEventListener('pointerup', su); c.addEventListener('pointercancel', su); c.addEventListener('lostpointercapture', su);
+    c.addEventListener('pointerup', su); c.addEventListener('pointercancel', su);
+    c.addEventListener('lostpointercapture', e => {
+      if(!c.hasPointerCapture(e.pointerId))su(e);
+    });
     c.addEventListener('wheel', e => { e.preventDefault(); raggio = Math.max(25 * G.Tr.cm, Math.min(110 * G.Tr.cm, raggio * (1 + e.deltaY * 0.001))); sporco3d = true; }, { passive: false });
     posaVentaglio();
   }

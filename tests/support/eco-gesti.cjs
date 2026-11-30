@@ -11,6 +11,9 @@ async function sweep({api,js,frame},views){
   const anomalie=[];
   for(const view of views){
     await js("ISO_ECO.vista(arguments[0]);document.getElementById('eco3d').scrollIntoView({block:'center'});window.framesSonda=document.createElement('canvas');framesSonda.width=1050;framesSonda.height=1024;",view);await frame();
+    await js(`const c=document.getElementById('eco3d');window.traceSonda=[];
+      if(!c.dataset.trace){c.dataset.trace='1';for(const t of ['pointerdown','pointerup','pointermove','pointercancel','lostpointercapture'])
+        c.addEventListener(t,e=>{if(e.buttons||e.type!=='pointermove')window.traceSonda.push([t,e.buttons,e.clientX,e.clientY,c.hasPointerCapture(e.pointerId)]);},true);}`);
     const summary=[];
     for(const [row,[label,tool,dx,dy]] of gestures.entries()){
       await js("const q=id=>document.getElementById(id);q('ecoZero').click();q('ecoManovra').value=arguments[0];q('ecoManovra').dispatchEvent(new Event('change'));q('ecoCine').value=arguments[1];q('ecoCine').dispatchEvent(new Event('input'));",tool,row%2===0?510:180);
@@ -26,6 +29,7 @@ async function sweep({api,js,frame},views){
       // La 47.9 iniziale espone l’inclinazione combinata solo sulla coda della sonda.
       // Per confrontare entrambi i motori con gesti selezionabili, componi due prese.
       const combined=tool==='coda';
+      await js('window.traceSonda=[]');
       if(!combined)await actions([move(...start,0),{type:'pointerDown',button:0}]);
       const traces=[];
       for(const [col,t] of [-1,-.5,0,.5,1].entries()){
@@ -44,7 +48,7 @@ async function sweep({api,js,frame},views){
       }
       if(!combined){await actions([position(0),{type:'pointerUp',button:0}]);await frame();}
       assert.ok(traces.every(a=>a.every(Number.isFinite)),view+' '+label);
-      if(!traces.some((a,i)=>i && a.some((n,j)=>Math.abs(n-traces[0][j])>.1)))anomalie.push(view+' '+label);
+      if(!traces.some((a,i)=>i && a.some((n,j)=>Math.abs(n-traces[0][j])>.1))){anomalie.push(view+' '+label);console.log('ECO_EVENTI '+view+' '+label+' '+JSON.stringify(await js('return [traceSonda,window.ecoErrors]')));}
       summary.push(traces);
     }
     const jpg=await js("return framesSonda.toDataURL('image/jpeg',.66).split(',')[1]");
