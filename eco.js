@@ -1210,6 +1210,10 @@ function avvia() {
     mx.lineCap = 'round';
     [['rgba(170,170,170,.35)', 0.7], ['rgba(205,205,205,.75)', 0.9], ['rgba(245,245,245,1)', 1.4]].forEach(([col, lw], i) => { mx.strokeStyle = col; mx.lineWidth = lw; mx.stroke(lumi[i]); });
     mx.lineCap = 'butt';
+    // Il tratto di Canvas è simmetrico e invaderebbe il sangue con mezzo
+    // spessore. Deposita l'eco sul lato tissutale prima della risposta acustica.
+    // I lembi attraversano realmente il lume e vengono sovrapposti dopo.
+    mx.drawImage(lumeNetto,0,0);
     disegnaValvole(c, 0.5);
     if (coste) disegnaOmbre(mx, 0.5);      // coste: superficie brillante e ombra acustica, sotto la grana (disattivabile per studiare l'anatomia)
     cx.setTransform(1, 0, 0, 1, 0, 0); cx.globalCompositeOperation = 'source-over'; cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H);
@@ -1277,7 +1281,8 @@ function avvia() {
   }
   // Campi distinti per la materia, il sangue e la sagoma destinata al solo pericardio.
   const pm = document.createElement('canvas'), px2 = pm.getContext('2d', {willReadFrequently:true});
-  let buf=null, sangue=null, sil=null, per=null, epicardio=null;
+  const lumeNetto=document.createElement('canvas'),lumeCtx=lumeNetto.getContext('2d');
+  let buf=null, sangue=null, sil=null, per=null, epicardio=null, immagineLume=null;
   /* erosione binaria con elemento quasi circolare: trasformata di distanza chamfer 3-4 (due passate) */
   let dt = null;
   function erosione(b, w, h, R) {
@@ -1300,12 +1305,13 @@ function avvia() {
   }
   function dilatazione(b, w, h, R) { if (R <= 0) return; for (let i = 0; i < b.length; i++) b[i] = b[i] ? 0 : 1; erosione(b, w, h, R); for (let i = 0; i < b.length; i++) b[i] = b[i] ? 0 : 1; }
   function pareti(c) {
-    const k = 1 / 3, w = Math.ceil(W * k), h = Math.ceil(H * k);
+    const k=.5, w=masc.width, h=masc.height;
     if (pm.width !== w || pm.height !== h) { pm.width = w; pm.height = h; buf = null; }
     const n=w*h, sk=S*k;
     if (!buf || buf.length!==n) {
       buf=new Uint8Array(n); sangue=new Uint8Array(n); sil=new Uint8Array(n);
       per=new Uint8Array(n); epicardio=new Uint8Array(n);
+      lumeNetto.width=w;lumeNetto.height=h;immagineLume=lumeCtx.createImageData(w,h);
     }
     buf.fill(0); sangue.fill(0);
     const mondo=[0,0,0], cur=[0,0,0], f=[0,0,0];
@@ -1400,9 +1406,10 @@ function avvia() {
       const versamento=e>0 && sil[i] && !epicardio[i] && bordoCardiaco[i*4]>60;
       D[i*4]=D[i*4+1]=D[i*4+2]=v;
       D[i*4+3]=buf[i] || sangue[i] || v || versamento ? 255 : 0;
+      immagineLume.data[i*4+3]=sangue[i]?255:0;
 
     }
-    px2.putImageData(im, 0, 0);
+    px2.putImageData(im, 0, 0); lumeCtx.putImageData(immagineLume,0,0);
   }
   function disegnaValvole(c,k) {
     mx.strokeStyle='rgb(242,242,242)'; mx.lineCap='round';
@@ -1740,8 +1747,8 @@ function avvia() {
     const w=pm.width,h=pm.height;
     maskCtx.clearRect(0,0,w,h);maskCtx.strokeStyle='#fff';maskCtx.lineCap='round';
     for(const v of tagliValvole){
-      maskCtx.lineWidth=Math.max(1,v.spessore);maskCtx.beginPath();
-      for(const ch of v.catene)traccia(maskCtx,ch,c,1/3);maskCtx.stroke();
+      maskCtx.lineWidth=1.4*v.spessore;maskCtx.beginPath();
+      for(const ch of v.catene)traccia(maskCtx,ch,c,.5);maskCtx.stroke();
     }
     const leaves=maskCtx.getImageData(0,0,w,h), wall=buf.slice();
     for(let i=0;i<wall.length;i++)if(leaves.data[4*i+3]>60)wall[i]=1;
@@ -1795,7 +1802,7 @@ function avvia() {
       cx.fillStyle='#de63ca';
       const w=pm.width,h=pm.height;
       for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
-        const i=y*w+x;if(buf[i] && (!buf[i-1] || !buf[i+1] || !buf[i-w] || !buf[i+w]))cx.fillRect(x*3,y*3,2,2);
+        const i=y*w+x;if(buf[i] && (!buf[i-1] || !buf[i+1] || !buf[i-w] || !buf[i+w]))cx.fillRect(x*2,y*2,2,2);
       }
     }
     for(const s of sezione)for(const ch of s.catene){
