@@ -45,7 +45,8 @@ function crea(canvas, stato, muovi, iniziaAngoli, trascinaAngoli, relativo) {
     camera.position.set(tr.x0,cy,30);camera.lookAt(tr.x0,cy,0);camera.updateMatrixWorld();
     let skeleton;
     if(s.ossa.length){raster.render(bones,w,h,camera,{});skeleton=raster.snapshot();}
-    const img=raster.render(heart,w,h,camera,{});
+    const highlight=s.focus && heart.find(item=>s.focus.test(item.name))?.name;
+    const img=raster.render(heart,w,h,camera,{},{highlight});
     bg.drawImage(skeleton?raster.overlay(skeleton,.70):img,0,0);
     bg.fillStyle = '#d9e5ed'; bg.font = '600 13px system-ui'; bg.textAlign = 'center'; bg.fillText('D', w * .08, h * .44); bg.fillText('S', w * .92, h * .44);
 
@@ -54,7 +55,7 @@ function crea(canvas, stato, muovi, iniziaAngoli, trascinaAngoli, relativo) {
     const s = stato(); if (!s.G || !s.P) return;
     const b = canvas.getBoundingClientRect(), dpr = Math.min(root.devicePixelRatio || 1, 1.5), w = Math.max(300, Math.round(b.width * dpr)), h = Math.max(320, Math.round(b.height * dpr));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; firma = ''; }
-    const key = w + ':' + h + ':' + (s.ossa || []).length;
+    const key = w + ':' + h + ':' + (s.ossa || []).length + ':' + (s.focus?.source || '');
     if (key !== firma) { sfondo(s, w, h); firma = key; }
     cx.drawImage(base, 0, 0);
     const q = proietta(s.P.o, s.G.Tr, w, h), ghost = s.bersP && proietta(s.bersP.o, s.G.Tr, w, h);
@@ -104,7 +105,14 @@ function crea(canvas, stato, muovi, iniziaAngoli, trascinaAngoli, relativo) {
     if (!ultimo || Math.hypot(...p.map((v, i) => v - ultimo[i])) > .01 * tr.cm) { ultimo = p; muovi(p); }
   });
   const up = e => { if (presa && e.pointerId === presa.id) { presa = null; ultimo = null; canvas.classList.remove('presa'); } };
-  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('lostpointercapture', up);
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('lostpointercapture',e=>{
+    if(!presa || presa.id!==e.pointerId)return;
+    if(e.buttons && canvas.isConnected){try{canvas.setPointerCapture(e.pointerId);}catch{}}
+    else up(e);
+  });
+  root.addEventListener?.('pointerup',up);
+  root.addEventListener?.('pointercancel',up);
+  root.addEventListener?.('blur',()=>{presa=null;ultimo=null;canvas.classList.remove('presa');});
   return { disegna };
 }
 const API = { proietta, puntoCute, crea };
