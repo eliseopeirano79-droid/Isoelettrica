@@ -15,6 +15,10 @@ Aggiorna questa pagina alla fine di ogni sessione. Stati ammessi: `da fare` · `
 | 09 | Circolazione fetale e transizione neonatale | da fare | — | — |
 | 10 | Revisione clinica e tecnica (ricorrente) | in corso | 2026-09-23 | Revisione tecnica e limiti documentati. Nessuna certificazione indipendente di un cardiologo; verifica iPad non eseguita. |
 
+## Laboratorio Eco · 2 dicembre 2026
+
+La 47.9.3 aggiunge il confronto tra cavità e pareti, corregge il modello di ipertrofia e aggiorna le finestre di efflusso destro e della cava inferiore. Il collaudo ha coperto il motore ECG e i percorsi delle sezioni principali. [Esiti, copertura e limiti](reports/2026-12-02-revisione-47-9-3.md)
+
 ## Laboratorio Eco · 30 novembre 2026
 
 47.9.2 usa un volume anatomico condiviso per pareti e sangue nel B-mode e nel Color. Il controllo dei materiali copre tagli centrali e obliqui nelle 15 finestre. [Verifica e limiti](reports/2026-11-30-eco-47-9-2.md)

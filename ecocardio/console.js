@@ -44,10 +44,33 @@
       view.append(g);
     }
     view.value='a4c';view.onchange=()=>$('#ecoViste [data-v="'+view.value+'"]').click();
-    const acquire=node('button','','Acquisisci');acquire.id='ecoScatta';acquire.onclick=()=>$('#ecoAcquisisci').click();
+    const acquire=node('button','','Salva fotogramma');acquire.id='ecoScatta';
     const old=$('#ecoPausa').parentElement;
-    bar.append(view,$('#ecoPausa'),$('#ecoColor'),acquire);main.insertBefore(bar,$('#ecoGuida'));
+    const viewLabel=node('label','eco-view-label','Proiezione');viewLabel.append(view);
+    bar.append(viewLabel,$('#ecoPausa'),$('#ecoColor'),acquire);main.insertBefore(bar,$('#ecoGuida'));
     $('#ecoColor').textContent='Color Doppler';
+    const strip=node('div','eco-strip'), reset=$('#ecoZero'), map=node('button','','Cavità e pareti');
+    const key=node('span','eco-map-key'), feedback=node('output','eco-save-feedback');
+    map.id='ecoMateriali';map.type='button';map.setAttribute('aria-pressed','false');
+    key.innerHTML='<span>Sangue</span><span>Parete e papillari</span>';key.hidden=true;
+    reset.textContent='Ricentra sonda';
+    strip.append($('#ecoTD'),$('#ecoTS'),map,key,reset,feedback);
+    $('#ecoSchermo').after(strip);
+    function showMap(on){
+      map.setAttribute('aria-pressed',String(on));key.hidden=!on;
+    }
+    map.onclick=()=>{
+      const on=map.getAttribute('aria-pressed')!=='true';
+      if(on && $('#ecoColor').classList.contains('on'))$('#ecoColor').click();
+      showMap(on);
+    };
+    $('#ecoColor').addEventListener('click',()=>showMap(false));
+    acquire.onclick=()=>{
+      $('#ecoAcquisisci').click();
+      const count=$('#ecoAcquisizioni').children.length;
+      feedback.textContent=$('#ecoAcqStato').textContent || 'Fotogramma salvato · '+count+'/4';
+    };
+
     const guide=details('Posizione, marker e anatomia','eco-lesson');guide.open=true;
     guide.innerHTML+='<p id="ecoLandmark"></p><div class="eco-lesson-tools"><label>Segui una struttura <select id="ecoStruttura" data-native></select></label><label><input type="checkbox" id="ecoIdeale"> Confronta il piano ideale</label></div>';
     const tutorial=details('Esercita le cinque manovre','eco-lesson');
@@ -55,7 +78,7 @@
     const machine=details('Immagine e misure'), path=details('Quadro clinico e valvulopatie','eco-case-settings');
     const layers=details('Strati e modello');layers.classList.add('eco-layers');side.querySelector('.eco-3dtop').append(layers);layers.append($('#ecoStrati'));
     const knobs=$('#ecoRot').closest('.eco-ctl');knobs.classList.add('eco-pose-knobs');
-    const pos=details('Orientamento e profondità');pos.append(knobs,$('#ecoZero'),$('#ecoAllena'),$('#ecoPassaggio'));
+    const pos=details('Orientamento e profondità');pos.append(knobs,$('#ecoAllena'),$('#ecoPassaggio'));
     machine.append($('.eco-bmode-comandi'),$('.eco-bmode-avanzati'),old,$('#ecoPWComandi'),$('#ecoGua').closest('.eco-ctl'));
     for(const n of [...panel.querySelectorAll('.eco-quadri')])path.append(n);
     controls.prepend(guide,tutorial,pos,machine,path);
@@ -110,14 +133,16 @@
     });
     for(const evt of ['pointerup','pointercancel','lostpointercapture'])screen.addEventListener(evt,e=>{if(drag?.id===e.pointerId)drag=null;});
     function check(key,title){const label=node('label','eco-check'),input=node('input');input.type='checkbox';input.id='ecol-'+key;input.onchange=()=>{opts[key]=input.checked;refreshLegend();};label.append(input,document.createTextNode(title));return label;}
-    function refreshLegend(){const {low,high}=root.EcoColor.bounds(opts);legend.textContent='Verso la sonda '+(opts.invert?'blu':'rosso')+' · da '+Math.round(low*100)+' a +'+Math.round(high*100)+' cm/s · PRF equivalente '+(4*2.5e6*(opts.scale/100)/1540/1000).toFixed(1)+' kHz (2,5 MHz simulati)';}
+    function refreshLegend(){const {low,high}=root.EcoColor.bounds(opts);
+      const direzioni=opts.invert?'Blu verso la sonda · Rosso in allontanamento':'Rosso verso la sonda · Blu in allontanamento';
+      $('#ecoColor').title=direzioni;legend.textContent=direzioni+' · da '+Math.round(low*100)+' a +'+Math.round(high*100)+' cm/s · PRF equivalente '+(4*2.5e6*(opts.scale/100)/1540/1000).toFixed(1)+' kHz (2,5 MHz simulati)';}
     refreshLegend();
     const angle=node('p','eco-readout eco-lesson');angle.id='ecoAngoloFlusso';
     color.append(legend,angle,simple,check('invert','Inverti la mappa'),check('vectors','Mostra fascio e vettori di flusso'),adv,roi);
     const learn=details('Leggi il flusso','eco-lesson');
     learn.append(node('p','','Il raggio misura la velocità lungo la propria direzione. A 90° il segnale assiale si annulla. Abbassa la scala per vedere il colore cambiare segno quando la velocità supera il limite visualizzabile. Aumenta il guadagno per rendere visibili i segnali deboli.'));
-    const exercise=node('button','','Osserva il rigurgito mitralico in sistole');let regurg=false;
-    exercise.onclick=()=>{regurg=!regurg;api.regurgitation(regurg);exercise.textContent=regurg?'Confronta il riempimento normale in diastole':'Osserva il rigurgito mitralico in sistole';};
+    const exercise=node('button','','Osserva il rigurgito mitralico in sistole');
+    exercise.onclick=()=>api.regurgitation(!api.pose()?.rigurgito);
     learn.append(exercise,node('p','','Ferma la sistole e segui il getto dalla mitrale verso l’atrio sinistro. In diastole il riempimento procede verso il ventricolo.'));color.append(learn);
     controls.prepend(color);
     const debug=details('Diagnostica geometrica');debug.id='ecoDiagnostica';
@@ -129,7 +154,7 @@
     function toggle(id,on){const b=$(id);if(b.classList.contains('on')!==on)b.click();}
     header.querySelector('.eco-mode').onclick=e=>{
       const mode=e.target.dataset.mode;if(!mode || mode===panel.dataset.mode)return;
-      guided=mode==='guida';panel.dataset.mode=mode;
+      guided=mode==='guida';panel.dataset.mode=mode;showMap(false);
       if(!guided){$('#ecol-vectors').checked=false;opts.vectors=false;$('#ecoMesh').checked=false;api.wire(false);lines.checked=false;mask.checked=false;$('#ecoAuditBordi').checked=false;debug.open=false;oldLabels=$('#ecoEt').classList.contains('on');oldGhost=$('[data-s="fantasma"]').classList.contains('on');}
       toggle('#ecoEt',guided&&oldLabels);toggle('[data-s="fantasma"]',guided&&oldGhost);
       api.highlight(guided?select.value:'');for(const b of header.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
@@ -146,6 +171,10 @@
     const info=$('#ecoPoseInfo'), lessonButton=$('#ecoLezione'), ideals=$('#ecoIdeale'), lines=$('#ecoContorni'), mask=$('#ecoMask');
     function update(p) {
       if(targetView!==p.id){targetView=p.id;view.value=p.id;const v=api.views.find(v=>v.id===p.id);$('#ecoLandmark').textContent=v.sonda;}
+      reset.hidden=p.caseMode || p.allineata;map.hidden=!guided || p.caseMode;
+      $('#ecoTD').setAttribute('aria-pressed',String(p.pausa && p.fase===0));
+      $('#ecoTS').setAttribute('aria-pressed',String(p.pausa && p.fase===.34));
+      exercise.textContent=p.rigurgito?'Confronta il riempimento normale in diastole':'Osserva il rigurgito mitralico in sistole';
       acquire.disabled=p.caseMode || $('#ecoAcquisisci').disabled;view.disabled=p.caseMode;exercise.disabled=p.caseMode;
       color.hidden=!p.color;if(!p.color && edit.getAttribute('aria-pressed')==='true')edit.click();$('#ecoColor').setAttribute('aria-pressed',String(p.color));
       if(lesson>=0 && guided && lessonButton.disabled && steps[lesson][4](p,start,memory)){
@@ -153,7 +182,7 @@
       }
       if(debug.open){const fmt=v=>v.map(x=>x.toFixed(3)).join(', ');info.textContent='Origine '+fmt(p.o)+'\nNormale '+fmt(p.n)+'\nRotazione '+p.rot+'° · Ventaglio '+p.fan+'° · Bascula '+p.incl+'°\n'+p.loops+' componenti · '+p.open+' contorni aperti (inclusi osti e giunzioni)';}
     }
-    return {update,colorPanel:color,inputs,refreshLegend,ideal:()=>guided&&ideals.checked,audit:()=>debug.open&&$('#ecoAuditBordi').checked,contours:()=>debug.open&&lines.checked,mask:()=>debug.open&&mask.checked,highlight:()=>guided?select.value:''};
+    return {update,materiali:()=>guided && !key.hidden && !map.hidden,colorPanel:color,inputs,refreshLegend,ideal:()=>guided&&ideals.checked,audit:()=>debug.open&&$('#ecoAuditBordi').checked,contours:()=>debug.open&&lines.checked,mask:()=>debug.open&&mask.checked,highlight:()=>guided?select.value:''};
   }
   root.EcoConsole={collega};
 })(globalThis);
