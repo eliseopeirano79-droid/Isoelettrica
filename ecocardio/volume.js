@@ -9,7 +9,39 @@
   // le vene polmonari e il tronco polmonare hanno pareti interne ed esterne.
   const superficieAortica = nome => /^(Ascending aorta|Aortic arch|Aorta thoracica|Truncus brachiocephalicus|Arteria (carotis|subclavia))/.test(nome);
 
-  function costruisci(meshes, passo) {
+  // Distanza euclidea al voxel di parete più vicino (in voxel al quadrato).
+  // Le tre trasformate 1D mantengono lo spessore indipendente dal piano di taglio.
+  function distanzaDalTessuto(labels,dims,stride){
+    const grande=dims.reduce((s,n)=>s+n*n,1);
+    const campo=Float32Array.from(labels,v=>v===PARETE?0:grande);
+    const max=Math.max(...dims),val=new Float64Array(max),siti=new Int32Array(max),limiti=new Float64Array(max+1);
+    for(let asse=0;asse<3;asse++){
+      const n=dims[asse],passo=stride[asse],u=(asse+1)%3,v=(asse+2)%3;
+      for(let j=0;j<dims[v];j++)for(let i=0;i<dims[u];i++){
+        const base=j*stride[v]+i*stride[u];
+        for(let q=0;q<n;q++)val[q]=campo[base+q*passo];
+        let k=0;siti[0]=0;limiti[0]=-Infinity;limiti[1]=Infinity;
+        for(let q=1;q<n;q++){
+          let taglio;
+          while(true){
+            const a=siti[k];
+            taglio=(val[q]+q*q-val[a]-a*a)/(2*(q-a));
+            if(taglio>limiti[k])break;
+            k--;
+          }
+          siti[++k]=q;limiti[k]=taglio;limiti[k+1]=Infinity;
+        }
+        k=0;
+        for(let q=0;q<n;q++){
+          while(limiti[k+1]<q)k++;
+          campo[base+q*passo]=(q-siti[k])**2+val[siti[k]];
+        }
+      }
+    }
+    return campo;
+  }
+
+  function costruisci(meshes, passo, {endocardio=false}={}) {
     const pareti=meshes.filter(m=>['mio','atrio','vaso'].includes(m.tipo));
     const min=[Infinity,Infinity,Infinity], max=[-Infinity,-Infinity,-Infinity];
     for(const m of pareti)for(let j=0;j<m.pos.length;j++){
@@ -22,6 +54,21 @@
     function classifica(parti,vaso) {
       if(!parti.length)return;
       const voti=new Int8Array(size).fill(-3), racchiuso=new Uint8Array(size);
+      // Il voto globale può racchiudere uno spazio esterno fra organi disgiunti.
+      // Richiedi inoltre che il punto sia nell'ingombro di almeno uno dei solidi.
+      // Gli ingombri sovrapposti agli osti consentono il passaggio fra due organi.
+      const inviluppoOrgano = vaso ? null : new Uint8Array(size);
+      if(inviluppoOrgano)for(const {pos} of parti){
+        const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+        for(let j=0;j<pos.length;j++){
+          const k=j%3, coord=(pos[j]-origine[k])/passo;
+          lo[k]=Math.min(lo[k],coord);hi[k]=Math.max(hi[k],coord);
+        }
+        for(let z=Math.ceil(lo[2]);z<=hi[2];z++)for(let y=Math.ceil(lo[1]);y<=hi[1];y++){
+          const row=z*stride[2]+y*stride[1];
+          inviluppoOrgano.fill(1,row+Math.ceil(lo[0]),row+Math.floor(hi[0])+1);
+        }
+      }
       for(let k=0;k<3;k++){
         const u=(k+1)%3,v=(k+2)%3,nu=dims[u],nv=dims[v],lines=new Array(nu*nv);
         for(const {pos,tri} of parti){
@@ -73,7 +120,7 @@
       for(let i=0;i<size;i++){
         if(vaso){if(voti[i]>0 && labels[i]!==PARETE)labels[i]=SANGUE;}
         else if(voti[i]>0)labels[i]=PARETE;
-        else if(racchiuso[i]>=2)labels[i]=SANGUE;
+        else if(racchiuso[i]>=2 && inviluppoOrgano[i])labels[i]=SANGUE;
       }
     }
     classifica(pareti.filter(m=>!superficieAortica(m.nome)),false);
@@ -100,7 +147,20 @@
       if((1-fz)*piano(p)+fz*piano(p+sz)>0)return PARETE;
       return peso(SANGUE)>peso(ESTERNO)?SANGUE:ESTERNO;
     }
-    return {campiona};
+    if(!endocardio)return {campiona};
+    const campo=distanzaDalTessuto(labels,dims,stride);
+    function ispessito(x,y,z,spessore){
+      const a=(x-origine[0])*inv,b=(y-origine[1])*inv,c=(z-origine[2])*inv;
+      const i=Math.floor(a),j=Math.floor(b),k=Math.floor(c);
+      if(i<0||j<0||k<0||i+1>=nx||j+1>=ny||k+1>=nz)return false;
+      const vicino=Math.round(a)+Math.round(b)*nx+Math.round(c)*sz;
+      if(labels[vicino]===ESTERNO)return false;
+      const fx=a-i,fy=b-j,fz=c-k,p=i+j*nx+k*sz;
+      const riga=p=>(1-fx)*campo[p]+fx*campo[p+1];
+      const piano=p=>(1-fy)*riga(p)+fy*riga(p+nx);
+      return (1-fz)*piano(p)+fz*piano(p+sz)<=(spessore*inv)**2;
+    }
+    return {campiona,ispessito};
   }
   return {costruisci,superficieAortica,ESTERNO,SANGUE,PARETE};
 });

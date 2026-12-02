@@ -512,7 +512,13 @@ function pianoMirato(G,id) {
   let origine=base.o, centro, repere;
   switch(id) {
     case 'rv-in': centro=tv.c; repere=sub(G.cRA,G.cRV);break;
-    case 'rv-out': origine=add(origine,[-.5*cm,-cm,0]); centro=pv.c; repere=pv.n;break;
+    case 'rv-out': {
+      // Inquadra insieme anello e tronco nel torace registrato.
+      origine=add(origine,[2*cm,-1.5*cm,0]); centro=pv.c;
+      const asse=G.assePolmonare;
+      repere=asse?.length ? sub(asse[asse.length-1],centro) : pv.n;
+      break;
+    }
     case 'rv-focus': origine=add(origine,[.5*cm,0,0]);centro=mul(add(G.cRV,tv.c),.5);repere=sub(mi.c,tv.c);break;
     case 'sub-vci': centro=G.medie.cava;repere=sub(centro,G.cRA);break;
     // Nel torace registrato il bordo superiore mediano del manubrio è a circa 8 cm dal piano anteriore.
@@ -993,7 +999,7 @@ function avvia() {
 
   /* ----- sezione ----- */
   let materiali = [], modelloQuadro = null, ultimaC = NaN, ultimaFase = NaN;
-  let volumeEco;
+  let volumeEco, volumeVS;
   let ultimaLesione, contrValvole, tagliValvole = [], superfici = [], valvoleAttuali = [];
   function preparaTaglio() {
     if (modelloQuadro !== G.q) {
@@ -1052,12 +1058,18 @@ function avvia() {
   function aggiornaEtichette(c) {
     /* etichette: baricentro della sezione realmente visibile di ogni camera (cade nella cavità) */
     posEt = [];
-    for (const [t, re] of [['VS', /^Left ventricle/], ['VD', /^Right ventricle/], ['AS', /^Left atrium/], ['AD', /^Right atrium/], ['Ao', /^Ascending aorta/], ['AP', /^Pulmonary trunk/]]) {
+    for (const [t, re] of [['VS', /^Left ventricle/], ['VD', /^Right ventricle/], ['AS', /^Left atrium/], ['AD', /^Right atrium/], ['Ao', /^Ascending aorta/], ['AP', /^Pulmonary trunk/], ['VCI', /^Inferior vena cava/]]) {
+      if(t==='VCI' && idVista!=='sub-vci')continue;
       const se = sezione.find(x => re.test(x.nome)); if (!se) continue;
+      if(t==='VCI'){
+        const centro=deforma(G,G.medie.cava,c,[0,0,0]), delta=sub(centro,P.o);
+        if(Math.abs(dot(delta,P.n))<.5*G.Tr.cm)posEt.push([t,dot(delta,P.u),dot(delta,P.d),200]);
+        continue;
+      }
       if (t === 'AP') {
         // Label the proximal trunk only when the cut crosses its lumen.
         // A distant section of either branch is part of the same welded mesh.
-        const axis=M.find(m=>m.asseEtichetta)?.asseEtichetta || [];
+        const axis=G.assePolmonare;
         let sum=[0,0,0], count=0;
         for(let j=1;j<axis.length;j++)for(let i=0;i<12;i++) {
           const p=add(axis[j-1],mul(sub(axis[j],axis[j-1]),(i+.5)/12)),w=sub(deforma(G,p,c,[0,0,0]),P.o);
@@ -1205,6 +1217,8 @@ function avvia() {
     const lumi = [new Path2D(), new Path2D(), new Path2D()];
     for (const s of sezione) {
       if (s.tipo === 'valv') continue;   // le valvole sono ricostruite e animate più sotto
+      // Nel VS ispessito il bordo è quello del nuovo volume, già tracciato in pareti().
+      if (G.q.ipert && /^Left ventricle/.test(s.nome)) continue;
       if (s.tipo !== 'cor') for (const cat of s.catene) speculare(lumi, cat, c);
     }
     mx.lineCap = 'round';
@@ -1250,6 +1264,7 @@ function avvia() {
     cx.restore(); cx.globalCompositeOperation = 'source-over';
     if (mmodo && !pausa) campionaMM(dtUltimo);      // prima delle sovrimpressioni: si campiona solo l'immagine
     if (doppler && !pausa) campionaCW(dtUltimo);
+    if(consoleEco.materiali())disegnaMateriali();
     disegnaMisure(); simpson.disegna(cx,aPx); if (mmodo || doppler) lineaM();
     /* scala di profondità: una tacca ogni decimo della profondità */
     const px = Math.max(11, Math.round(W / 58)), cmS = G.Tr.cm * S, profCm = P.prof / G.Tr.cm;
@@ -1314,6 +1329,11 @@ function avvia() {
       lumeNetto.width=w;lumeNetto.height=h;immagineLume=lumeCtx.createImageData(w,h);
     }
     buf.fill(0); sangue.fill(0);
+    const spessoreVS=(G.q.ipert||0)*G.Tr.cm;
+    if(spessoreVS && !volumeVS){
+      const vs=M.find(m=>/^Left ventricle/.test(m.nome));
+      if(vs)volumeVS=root.EcoVolume.costruisci([vs],.08*G.Tr.cm,{endocardio:true});
+    }
     const mondo=[0,0,0], cur=[0,0,0], f=[0,0,0];
     function riferimento(x,y,out){
       for(let j=0;j<3;j++)out[j]=mondo[j]=P.o[j]+(x+.5-ox*k)/sk*P.u[j]+(y+.5-oy*k)/sk*P.d[j];
@@ -1338,8 +1358,11 @@ function avvia() {
       for(let x=left;x<end;){
         const step=Math.min(3,end-x);riferimento(x+step,y,next);
         for(let j=0;j<step;j++){
-          const t=j/step,i=y*w+x+j,materiale=volumeEco.campiona(
-            cur[0]+t*(next[0]-cur[0]),cur[1]+t*(next[1]-cur[1]),cur[2]+t*(next[2]-cur[2]));
+          const t=j/step,i=y*w+x+j;
+          const vx=cur[0]+t*(next[0]-cur[0]),vy=cur[1]+t*(next[1]-cur[1]),vz=cur[2]+t*(next[2]-cur[2]);
+          let materiale=volumeEco.campiona(vx,vy,vz);
+          if(spessoreVS && materiale===root.EcoVolume.SANGUE && volumeVS?.ispessito(vx,vy,vz,spessoreVS))
+            materiale=root.EcoVolume.PARETE;
           buf[i]=Number(materiale===root.EcoVolume.PARETE);
           sangue[i]=Number(materiale===root.EcoVolume.SANGUE);
         }
@@ -1362,17 +1385,6 @@ function avvia() {
     const im=px2.getImageData(0,0,w,h),D=im.data;
     for(let i=0;i<n;i++)if(D[i*4+3]>100)buf[i]=1;
     const cmK = G.Tr.cm * S * k, Q = G.q;
-    if (Q.ipert > 0) {
-      // L'ispessimento concentrico si applica alle interfacce del solo VS.
-      px2.fillStyle = '#000'; px2.fillRect(0, 0, w, h);
-      const vs = sezione.find(s => /^Left ventricle/.test(s.nome));
-      if (vs) {
-        px2.lineWidth = 1 + Q.ipert * cmK;
-        px2.beginPath(); for (const cat of vs.catene) traccia(px2, cat, c, k); px2.stroke();
-        const lv = px2.getImageData(0, 0, w, h).data;
-        for (let i = 0; i < n; i++) if (lv[4 * i] > 127) buf[i] = 1;
-      }
-    }
     /* sagoma del cuore (chiusura ampia: riempie le cavità), poi pericardio a distanza «versamento» */
     for(let i=0;i<n;i++){
       if(buf[i])sangue[i]=0;
@@ -1411,14 +1423,34 @@ function avvia() {
     }
     px2.putImageData(im, 0, 0); lumeCtx.putImageData(immagineLume,0,0);
   }
-  function disegnaValvole(c,k) {
-    mx.strokeStyle='rgb(242,242,242)'; mx.lineCap='round';
-    for (const {catene,spessore} of tagliValvole) {
-      mx.lineWidth=1.4*spessore; mx.beginPath();
-      for (const cat of catene) traccia(mx,cat,c,k);
-      mx.stroke();
+  const mappaMateriali=document.createElement('canvas'), mappaCtx=mappaMateriali.getContext('2d');
+  let pixelMateriali;
+  function disegnaMateriali(){
+    if(!pixelMateriali || mappaMateriali.width!==pm.width || mappaMateriali.height!==pm.height){
+      mappaMateriali.width=pm.width;mappaMateriali.height=pm.height;
+      pixelMateriali=mappaCtx.createImageData(pm.width,pm.height);
     }
-    mx.lineCap='butt';
+    const dati=pixelMateriali.data;
+    for(let i=0;i<buf.length;i++){
+      const k=i*4;
+      dati[k]=buf[i]?238:65;dati[k+1]=buf[i]?171:186;dati[k+2]=buf[i]?80:202;
+      dati[k+3]=buf[i]?136:sangue[i]?106:0;
+    }
+    mappaCtx.putImageData(pixelMateriali,0,0);
+    // I lembi attraversano il sangue: conserva qui la loro interfaccia originale.
+    mappaCtx.save();mappaCtx.globalCompositeOperation='destination-out';
+    disegnaValvole(contrazione(fase)*contr,.5,mappaCtx);mappaCtx.restore();
+    cx.save();settore(cx,1);cx.clip();if(coste && ombre)ritagliaFinestra(cx);
+    cx.imageSmoothingEnabled=false;cx.drawImage(mappaMateriali,0,0,W,H);cx.restore();
+  }
+  function disegnaValvole(c,k,g=mx) {
+    g.strokeStyle='rgb(242,242,242)'; g.lineCap='round';
+    for (const {catene,spessore} of tagliValvole) {
+      g.lineWidth=1.4*spessore; g.beginPath();
+      for (const cat of catene) traccia(g,cat,c,k);
+      g.stroke();
+    }
+    g.lineCap='butt';
   }
   function scritte(c, px) {
     cx.font = '700 ' + Math.round(px * 1.05) + 'px system-ui,-apple-system,sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
@@ -2147,7 +2179,7 @@ function avvia() {
   const studio=root.EcoStudio.collega(vista,archivio);
   function poseUI(){
     const chains=sezione.flatMap(s=>s.catene);
-    return P && {id:idVista,o:P.o,n:P.n,cm:G.Tr.cm,rot,fan,incl,color:colore,caseMode:casoAvviato,loops:chains.length,open:chains.filter(c=>!c.chiusa).length};
+    return P && {id:idVista,o:P.o,n:P.n,cm:G.Tr.cm,rot,fan,incl,color:colore,caseMode:casoAvviato,allineata,pausa,fase,rigurgito:lesione?.id==='im' && idVista==='a4c',loops:chains.length,open:chains.filter(c=>!c.chiusa).length};
   }
   function aggiornaVettori3D(){
     if(!scena)return;
@@ -2160,7 +2192,7 @@ function avvia() {
   const consoleEco=root.EcoConsole.collega(vista,{views:VISTE,settings:colorSettings,pose:poseUI,
     highlight(id){for(const m of M||[])if(m.oggetto)m.oggetto.material.emissive.setHex(names[id]?.test(m.nome)?0x278b71:0);sporco3d=true;},
     wire(on){for(const m of M||[])if(m.oggetto)m.oggetto.material.wireframe=on;sporco3d=true;},
-    regurgitation(regurg){if(!G || casoAvviato)return;$('#ecoViste [data-v="a4c"]').click();scegliLesione(regurg?'im':'');fermaFase(regurg ? .18 : .51);if(!colore)$('#ecoColor').click();},
+    regurgitation(regurg){if(!G || casoAvviato)return;$('#ecoViste [data-v="a4c"]').click();grado='moderata';idQuadro='normale';scegliLesione(regurg?'im':'');fermaFase(regurg ? .18 : .51);if(!colore)$('#ecoColor').click();},
     record(){if(!P || casoAvviato)return null;return {version:1,pose:acquisitionPose(),color:colore,settings:{...colorSettings}};},
     restore(v){
       if(!v || v.version!==1 || !v.pose || !archivio.ripristina(v.pose))return false;
