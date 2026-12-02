@@ -35,6 +35,37 @@ function attenuazione(cm, mhz, coeff) { return 2 * Math.max(0, cm) * Math.max(0,
 function luminosita(a, db, gain, loss, t) { return a <= 0 ? 0 : clamp(1 + (20 * Math.log10(a / 2) + gain - loss + t) / db, 0, 1); }
 function polari(x, y, ox, oy, scala, prof, mezzo) { const dx = (x - ox) / scala, dy = (y - oy) / scala, r = Math.hypot(dx, dy), a = Math.atan2(dx, dy); return dy >= 0 && r <= prof && Math.abs(a) <= mezzo ? { r, a, u: (a / mezzo + 1) / 2, v: r / prof } : null; }
 function psf(sigma, radius) { const a = []; let s = 0; for (let i = -radius; i <= radius; i++) { const v = Math.exp(-.5 * (i / sigma) ** 2); a.push(v); s += v; } return a.map(v => v / s); }
-const API = { FONTI, FISICA, rumore, campo, diffusori, inversa, tgc, attenuazione, luminosita, polari, psf };
+// Campo continuo e periodico del B-mode rapido. Le coordinate sono solidali con
+// il tessuto. La trama mantiene lo stesso valore quando si ritorna nello stesso punto.
+function tramaCoerente(seed=79){
+  const tile=new Uint8Array(32**3);
+  for(let z=0;z<32;z++)for(let y=0;y<32;y++)for(let x=0;x<32;x++)tile[(z*32+y)*32+x]=Math.round(255*rumore(x,y,z,seed));
+  const at=(x,y,z)=>tile[((z&31)*32+(y&31))*32+(x&31)];
+  const mix=(a,b,t)=>a+(b-a)*t;
+  return (x,y,z)=>{
+    const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z),a=x-i,b=y-j,c=z-k;
+    return mix(mix(mix(at(i,j,k),at(i+1,j,k),a),mix(at(i,j+1,k),at(i+1,j+1,k),a),b),
+      mix(mix(at(i,j,k+1),at(i+1,j,k+1),a),mix(at(i,j+1,k+1),at(i+1,j+1,k+1),a),b),c);
+  };
+}
+// Risposta dei raggi adiacenti all’ombra di un’interfaccia ossea. Il profilo
+// laterale è binomiale. La transizione assiale è espressa in unità del modello.
+function trasmissioneOssea(ombre,prof,transizione,nr=192){
+  const n=ombre.length,table=new Uint8Array(n*nr),weights=[1,4,6,4,1];
+  for(let z=0;z<nr;z++){
+    const d=(z+.5)*prof/nr;
+    for(let i=0;i<n;i++){
+      let blocked=0;
+      for(let j=-2;j<=2;j++){
+        const r=ombre[Math.max(0,Math.min(n-1,i+j))];
+        const t=Math.max(0,Math.min(1,(d-r)/transizione));
+        blocked+=weights[j+2]*t*t*(3-2*t);
+      }
+      table[z*n+i]=Math.round(255*(1-.90*blocked/16));
+    }
+  }
+  return table;
+}
+const API = { trasmissioneOssea, tramaCoerente, FONTI, FISICA, rumore, campo, diffusori, inversa, tgc, attenuazione, luminosita, polari, psf };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.ISO_ECO_BMODE_CORE = API;
 })(typeof self !== 'undefined' ? self : this);

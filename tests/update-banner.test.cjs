@@ -10,9 +10,10 @@ assert.ok(start >= 0 && end > start, 'Blocco aggiornamenti presente');
 const updateHandler = appCode.slice(start, end);
 const settle = async () => { for (let i = 0; i < 18; i++) await Promise.resolve(); };
 
-const currentVersion = require('../package.json').version.split('.').slice(0, 2).join('.');
-const nextVersion = currentVersion + '.1';
-const laterVersion = currentVersion + '.2';
+const [major,minor,patch]=require('../package.json').version.split('.').map(Number);
+const currentVersion=[major,minor,patch].join('.');
+const nextVersion=[major,minor,patch+1].join('.');
+const laterVersion=[major,minor,patch+2].join('.');
 
 async function setup(waitingVersion) {
   const h = environment(), { w } = h;

@@ -1,5 +1,5 @@
 /* Renderer sperimentale accanto al Canvas classico. GPU preferita, riferimento CPU.
-   Modello ridotto su sezione: non e' ancora un volume anatomico etichettato 3D. */
+   La riflettività del piano combina i materiali cardiaci campionati nel volume e le interfacce tagliate. */
 (function (root) {
 'use strict';
 const C = typeof module !== 'undefined' && module.exports ? require('./eco-bmode-core.js') : root.ISO_ECO_BMODE_CORE;

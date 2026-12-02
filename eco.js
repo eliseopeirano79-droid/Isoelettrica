@@ -29,7 +29,7 @@ function salda(pos, idx) {
   return { pos: new Float32Array(P), tri, nv: n };
 }
 /* Sezione di una mesh con il piano per o di normale nrm. Restituisce le catene di punti 3D: { p: Float32Array, chiusa }. */
-function taglia(m, o, nrm, grezzo) {
+function taglia(m, o, nrm, grezzo, interfacce) {
   const pos = m.pos, tri = m.tri, nv = m.nv, EPS = 1e-9;
   if (!o.every(Number.isFinite) || !nrm.every(Number.isFinite) || Math.hypot(...nrm) < EPS) return [];
   const d = m._d instanceof Float64Array && m._d.length === nv ? m._d : (m._d = new Float64Array(nv));
@@ -76,7 +76,20 @@ function taglia(m, o, nrm, grezzo) {
       if (Math.abs(d[v]) <= EPS) { const i = vertice(v); if (!hits.includes(i)) hits.push(i); }
       if (d[u] > EPS && d[v] < -EPS || d[u] < -EPS && d[v] > EPS) { const i = punto(u, v); if (!hits.includes(i)) hits.push(i); }
     }
-    if (hits.length === 2) lega(hits[0], hits[1]);
+    if (hits.length === 2) {
+      let [i,j]=hits;
+      if(interfacce && i!==j){
+        // Verso della faccia dell’atlante. Nelle coordinate (marker, profondità)
+        // la normale uscente è a destra della tangente del segmento.
+        const abx=pos[b*3]-pos[a*3],aby=pos[b*3+1]-pos[a*3+1],abz=pos[b*3+2]-pos[a*3+2];
+        const acx=pos[c*3]-pos[a*3],acy=pos[c*3+1]-pos[a*3+1],acz=pos[c*3+2]-pos[a*3+2];
+        const nx=aby*acz-abz*acy,ny=abz*acx-abx*acz,nz=abx*acy-aby*acx;
+        const dx=X[j*3]-X[i*3],dy=X[j*3+1]-X[i*3+1],dz=X[j*3+2]-X[i*3+2];
+        const verso=dx*(ny*nrm[2]-nz*nrm[1])+dy*(nz*nrm[0]-nx*nrm[2])+dz*(nx*nrm[1]-ny*nrm[0]);
+        if(verso){if(verso<0)[i,j]=[j,i];interfacce.push(X[i*3],X[i*3+1],X[i*3+2],X[j*3],X[j*3+1],X[j*3+2]);}
+      }
+      lega(hits[0],hits[1]);
+    }
   }
   for (const e of coplanari.values()) if (e.quante === 1) lega(vertice(e.u), vertice(e.v));
   /* Si percorrono gli archi, non i soli vertici: un nodo con tre o più rami non deve
@@ -101,24 +114,27 @@ function taglia(m, o, nrm, grezzo) {
    vicinanza generica: il raccordo introdurrebbe una parete attraverso la cavità (anche di 10 cm).
    Si saldano soltanto estremi coincidenti entro la tolleranza numerica, in unità del modello. */
 function unisci(catene, tolleranza = 1e-4) {
-  const resto = catene.filter(c => !c.chiusa).map(c => c.p), out = catene.filter(c => c.chiusa);
-  const estremo = (p, testa) => { const i = testa ? 0 : p.length - 3; return [p[i], p[i + 1], p[i + 2]]; };
-  const rovescia = p => { const r = new Float32Array(p.length); for (let i = 0; i < p.length; i += 3) { const j = p.length - 3 - i; r[i] = p[j]; r[i + 1] = p[j + 1]; r[i + 2] = p[j + 2]; } return r; };
-  while (resto.length) {
-    let p = resto.shift();
-    for (;;) {
-      let best = null;
-      for (let k = 0; k < resto.length; k++) for (const testaP of [false, true]) for (const testaQ of [true, false]) {
-        const distanza = len(sub(estremo(p, testaP), estremo(resto[k], testaQ)));
-        if (distanza <= tolleranza && (!best || distanza < best.distanza)) best = { k, testaP, testaQ, distanza };
-      }
-      if (!best) break;
-      if (best.testaP) p = rovescia(p);
-      let q = resto.splice(best.k, 1)[0]; if (!best.testaQ) q = rovescia(q);
-      const r = new Float32Array(p.length + q.length); r.set(p); r.set(q, p.length); p = r;
-    }
-    out.push({ p, chiusa: p.length >= 9 && len(sub(estremo(p, true), estremo(p, false))) <= tolleranza });
+  const out=catene.filter(c=>c.chiusa), open=catene.filter(c=>!c.chiusa && c.p.length>=6);
+  const end=(idx,side)=>{const p=open[idx].p;return side?p.subarray(p.length-3):p.subarray(0,3);};
+  const neighbours=Array.from({length:2*open.length},()=>[]);
+  for(let a=0;a<neighbours.length;a++)for(let b=a+1;b<neighbours.length;b++){
+    if(len(sub(end(a>>1,a%2),end(b>>1,b%2)))<=tolleranza){neighbours[a].push(b);neighbours[b].push(a);}
   }
+  // Una biforcazione non definisce una continuità univoca. Mantieni separati i suoi rami.
+  const mate=neighbours.map(n=>n.length===1 && neighbours[n[0]].length===1?n[0]:-1);
+  const used=new Set();
+  function walk(start){
+    if(used.has(start>>1))return;
+    let at=start,closed=false;const parts=[];
+    while(at>=0 && !used.has(at>>1)){
+      const id=at>>1, p=open[id].p;used.add(id);
+      if(at%2)for(let i=p.length-3;i>=0;i-=3)parts.push(p[i],p[i+1],p[i+2]);
+      else for(let i=0;i<p.length;i+=3)parts.push(p[i],p[i+1],p[i+2]);
+      at=mate[at^1];closed=at===start;
+    }
+    out.push({p:new Float32Array(parts),chiusa:closed && parts.length>=9});
+  }
+  mate.forEach((v,i)=>{if(v<0)walk(i);});mate.forEach((_,i)=>walk(i));
   return out;
 }
 function tipoDi(nome) {
@@ -171,7 +187,8 @@ function reperi(M) {
   for (let i = 0; i < LV.pos.length; i += 3) { const w = [LV.pos[i] - apice[0], LV.pos[i + 1] - apice[1], LV.pos[i + 2] - apice[2]], z = dot(w, axb); if (z > 0.45 * L && z < 0.7 * L) rho.push(len(sub(w, mul(axb, z)))); }
   rho.sort((a, b) => a - b); const Rm = RmEndo || (rho.length ? rho[Math.floor(rho.length * 0.15)] : 0.25 * L);
   const terrIVA = norm(orto(add(ant, mul(versoVS, -0.6)), axb));
-  return { apice, base, axb, L, versoVS, n4, ant, ao, cLV, cRV, cLA, cRA, Rm, terrIVA, oC, aC, destre: [RV, RA], q: {} };
+  const medie = {cava:centroDi(trova(M,/^Inferior vena cava/)),arco:centroDi(trova(M,/^Aortic arch/)),asc:centroDi(trova(M,/^Ascending aorta/))};
+  return { assePolmonare:M.find(m=>m.asseEtichetta)?.asseEtichetta || [], medie, apice, base, axb, L, versoVS, n4, ant, ao, cLV, cRV, cLA, cRA, Rm, terrIVA, oC, aC, destre: [RV, RA], q: {} };
 }
 /* Correzione dichiarata del modello: nella mesh BodyParts3D la superficie settale del ventricolo destro è irregolare
    e dista fino a 1 cm dall'epicardio settale del sinistro. Riempito come tessuto, il setto risulterebbe spesso quasi il
@@ -185,6 +202,7 @@ function correggiSetto(M, G, quota) {
   const coord = (P, i) => { const w = [P[i] - O[0], P[i + 1] - O[1], P[i + 2] - O[2]], z = dot(w, a), r = sub(w, mul(a, z)), rho = len(r);
     return { z, rho, r, iz: Math.floor((z / L + 0.1) / 1.4 * NZ), ia: Math.floor((Math.atan2(dot(r, e2), dot(r, e1)) + Math.PI) / (2 * Math.PI) * NA) % NA }; };
   for (let i = 0; i < LV.pos.length; i += 3) { const q = coord(LV.pos, i); if (q.iz >= 0 && q.iz < NZ) { const k = q.iz * NA + q.ia; if (q.rho > epi[k]) epi[k] = q.rho; } }
+  const giunzioni=new Map(), chiave=(p,i)=>Math.round(p[i]*1e6)+','+Math.round(p[i+1]*1e6)+','+Math.round(p[i+2]*1e6);
   const gapMax = 0.24 * L, f = quota === undefined ? 0.35 : quota; let mossi = 0;
   for (let i = 0; i < RV.pos.length; i += 3) {
     const q = coord(RV.pos, i); if (q.iz < 0 || q.iz >= NZ) continue;
@@ -192,7 +210,16 @@ function correggiSetto(M, G, quota) {
     const verso = -dot(q.r, e1) / q.rho; if (verso < 0.2) continue;                      // solo dalla parte del setto
     const w = Math.min(1, (verso - 0.2) / 0.3) * Math.min(1, (R + gapMax - q.rho) / (0.25 * gapMax));
     const nuovo = q.rho - (q.rho - R) * f * w, k = nuovo / q.rho;
+    const origine=chiave(RV.pos,i);
     RV.pos[i] = O[0] + a[0] * q.z + q.r[0] * k; RV.pos[i + 1] = O[1] + a[1] * q.z + q.r[1] * k; RV.pos[i + 2] = O[2] + a[2] * q.z + q.r[2] * k; mossi++;
+    giunzioni.set(origine,RV.pos.slice(i,i+3));
+  }
+  // Le superfici adiacenti condividono i bordi degli osti nell'atlante
+  // registrato. Spostare soltanto il VD aprirebbe una fessura nel raccordo.
+  for(const m of M) if(m!==RV) {
+    for(let i=0;i<m.pos.length;i+=3) {
+      const p=giunzioni.get(chiave(m.pos,i)); if(p)m.pos.set(p,i);
+    }
   }
   RV._setto = mossi; RV._d = null; return mossi;
 }
@@ -408,6 +435,68 @@ const VISTE = [
     vedi: 'Le quattro camere viste da sotto, attraverso il fegato: le camere destre in alto, vicino alla sonda; l’apice a destra dello schermo.',
     valuta: ['Versamento pericardico: è la proiezione più usata in emergenza.', 'Setto interatriale, qui perpendicolare al fascio.', 'Alternativa quando le finestre toraciche sono scadenti.'] }
 ];
+VISTE.push(...[
+  {
+    "id": "rv-in",
+    "nome": "Parasternale · afflusso destro",
+    "breve": "Afflusso VD",
+    "sonda": "Dalla parasternale lunga, inclina verso l’anca destra del paziente fino a esporre la tricuspide.",
+    "vedi": "Atrio destro, tricuspide e tratto di afflusso ventricolare destro.",
+    "valuta": [
+      "Segui l’inserzione e l’escursione dei lembi.",
+      "Confronta l’orientamento con la quattro camere."
+    ],
+    "bersaglio": "Right atrium"
+  },
+  {
+    "id": "rv-out",
+    "nome": "Parasternale · efflusso destro",
+    "breve": "Efflusso VD",
+    "sonda": "Dal piano basale, orienta il fascio verso la spalla sinistra e segui il tronco polmonare.",
+    "vedi": "Infundibolo destro, valvola polmonare e tronco polmonare prossimale.",
+    "valuta": [
+      "Segui l’apertura delle cuspidi in eiezione.",
+      "Insegui il tronco verso la sua biforcazione."
+    ],
+    "bersaglio": "Pulmonary trunk"
+  },
+  {
+    "id": "rv-focus",
+    "nome": "Apicale focalizzata sul ventricolo destro",
+    "breve": "VD focalizzato",
+    "sonda": "Parti dall’apicale quattro camere e sposta lateralmente il punto di appoggio per centrare il ventricolo destro.",
+    "vedi": "Il settore comprende il ventricolo destro, la tricuspide e l’atrio destro.",
+    "valuta": [
+      "Confronta la parete libera del VD e il setto.",
+      "Segui il movimento longitudinale dell’anello tricuspidale."
+    ],
+    "bersaglio": "Right ventricle"
+  },
+  {
+    "id": "sub-vci",
+    "nome": "Sottocostale · vena cava inferiore",
+    "breve": "Cava inferiore",
+    "sonda": "Dalla sottocostale ruota verso l’asse lungo della cava inferiore e seguila fino all’atrio destro.",
+    "vedi": "Giunzione cavo-atriale e tratto toracico della cava inferiore attraverso la finestra epatica.",
+    "valuta": [
+      "Identifica lo sbocco nell’atrio destro.",
+      "L’estensione della cava è limitata al tratto presente nell’atlante."
+    ],
+    "bersaglio": "Inferior vena cava"
+  },
+  {
+    "id": "supra",
+    "nome": "Soprasternale · arco aortico",
+    "breve": "Arco aortico",
+    "sonda": "Appoggia la sonda all’incisura giugulare e orienta il fascio inferiormente lungo l’arco.",
+    "vedi": "Arco aortico e continuità con il tratto ascendente nel piano.",
+    "valuta": [
+      "Segui la curvatura dell’arco.",
+      "Esplora con il ventaglio le origini dei vasi sovra-aortici."
+    ],
+    "bersaglio": "Aortic arch"
+  }
+]);
 /* Inclinazione del fascio nel proprio piano (gradi) per le viste apicali: la sonda scivola nello spazio
    intercostale libero più vicino all'apice e si inclina verso di esso, come fa l'ecografista.
    Valori scelti minimizzando i raggi bloccati dalle coste (tests/eco.test.cjs controlla che la sonda non sia su un osso). */
@@ -416,7 +505,27 @@ function inclinaNelPiano(P, centro, g) {
   if (!g) return P; const t = g * Math.PI / 180, d = norm(ruota(P.d, P.u, t)), u = norm(ruota(P.u, mul(P.d, -1), t));
   const dist = len(sub(centro, P.o)); return Object.assign({}, P, { o: sub(centro, mul(d, dist)), d, u });
 }
+function pianoMirato(G,id) {
+  const tr=G.Tr, cm=tr.cm, v=nome=>G.V.find(x=>x.nome===nome);
+  const mi=v('mitrale'), tv=v('tricuspide'), pv=v('polmonare');
+  const base=piano(G,id==='rv-focus'?'a4c':id==='sub-vci'?'sub':id==='rv-out'?'psax-ao':'plax');
+  let origine=base.o, centro, repere;
+  switch(id) {
+    case 'rv-in': centro=tv.c; repere=sub(G.cRA,G.cRV);break;
+    case 'rv-out': origine=add(origine,[-.5*cm,-cm,0]); centro=pv.c; repere=pv.n;break;
+    case 'rv-focus': origine=add(origine,[.5*cm,0,0]);centro=mul(add(G.cRV,tv.c),.5);repere=sub(mi.c,tv.c);break;
+    case 'sub-vci': centro=G.medie.cava;repere=sub(centro,G.cRA);break;
+    // Nel torace registrato il bordo superiore mediano del manubrio è a circa 8 cm dal piano anteriore.
+    case 'supra': origine=[tr.x0,tr.giugulo+.5*cm,tr.fronte-9*cm];centro=G.medie.arco;repere=sub(centro,G.medie.asc);break;
+  }
+  if(!centro)return base;
+  if(id!=='supra')origine=[origine[0],origine[1],tr.zc+tr.b*Math.sqrt(Math.max(0,1-((origine[0]-tr.x0)/tr.a)**2))];
+  const d=norm(sub(centro,origine)), u=norm(orto(repere,d));
+  const baseMirata={o:origine,d,u,prof:18*cm};
+  return id==='sub-vci' || id==='supra' ? orienta(baseMirata,-3*Math.PI/180,0) : baseMirata;
+}
 function piano(G, id) {
+  if (VISTE.find(v=>v.id===id)?.bersaglio && G.Tr) return pianoMirato(G,id);
   if (id === 'a5c') {
     const p = piano(G, 'a4c'), n = cross(p.d, p.u), versoAnello = sub(assi(G).ao, p.o);
     // Ventaglio attorno al repere a contatto fermo, fino al centro dell'anello.
@@ -424,8 +533,19 @@ function piano(G, id) {
   }
   let P = pianoCuore(G, id); const Tr = G.Tr;
   if (id in INCLINAZIONE) { const g = (G.inclinazione || INCLINAZIONE)[id]; if (g) P = inclinaNelPiano(P, assi(G).apE, g); }
-  if (!Tr || id === 'sub') return P;
-  return sullaPelle(Tr, P, (id[0] === 'a' ? 16 : 15) * Tr.cm);
+  if (!Tr) return P;
+  if (id==='sub') {
+    const skin=sullaPelle(Tr,P,P.prof),o=add(skin.o,[0,Tr.cm,0]);
+    const d=norm(sub(Tr.hc,o)),u=norm(orto(skin.u,d));
+    return {o,d,u,prof:skin.prof};
+  }
+  const skin=sullaPelle(Tr, P, (id[0] === 'a' ? 16 : 15) * Tr.cm);
+  if(id==='a4c'){
+    const A=assi(G),middle=sub(mul(add(A.mi,A.tr),.5),skin.o);
+    const steer=.55*Math.atan2(dot(middle,skin.u),dot(middle,skin.d));
+    return orienta3(skin,0,0,steer);
+  }
+  return skin;
 }
 /* Punti di repere dell'ecografista: apice endocardico, centro della mitrale, della tricuspide e dell'aorta.
    L'asse lungo del ventricolo sinistro è la linea apice–mitrale. */
@@ -565,7 +685,7 @@ const VALVULOPATIE = [
     gradi: { lieve: { val: ['< 3,0 m/s', '< 20 mmHg', '> 1,5 cm²'], vmax: 2.75, ap: 0.8, sp: 1, ipert: 0, lim: { vmax: [2.0, 2.99], mg: [0, 19.9] } },
       moderata: { val: ['3,0–3,9 m/s', '20–39 mmHg', '1,0–1,5 cm²'], vmax: 3.5, ap: 0.55, sp: 1.8, ipert: 0.25, lim: { vmax: [3.0, 3.99], mg: [20, 39.9] } },
       severa: { val: ['≥ 4,0 m/s', '≥ 40 mmHg', '≤ 1,0 cm²'], vmax: 4.7, ap: 0.3, sp: 2.6, ipert: 0.5, lim: { vmax: [4.0, 9], mg: [40, 200] } } },
-    testo: 'Lembi ispessiti e calcifici che si aprono poco in sistole; la parete del ventricolo sinistro si ispessisce (sovraccarico di pressione). Al color Doppler il flusso in aorta è un mosaico turbolento. Il Doppler continuo dall’apice (cinque o tre camere), parallelo al flusso, misura la velocità di picco; il gradiente si ricava con Bernoulli semplificato (4v²).' },
+    testo: 'Lembi ispessiti e calcifici che si aprono poco in sistole; la parete del ventricolo sinistro si ispessisce (sovraccarico di pressione). Al Color, le velocità assiali oltre la scala impostata producono aliasing. Il Doppler continuo dall’apice (cinque o tre camere), parallelo al flusso, misura la velocità di picco; il gradiente si ricava con Bernoulli semplificato (4v²).' },
   { id: 'ia', nome: 'Insufficienza aortica', valv: 'aortica', tipo: 'insufficienza', fonte: 'ase-2017-rig',
     criteri: ['Vena contracta', 'EROA', 'Volume rigurgitante'],
     gradi: { lieve: { val: ['< 0,3 cm', '< 0,10 cm²', '< 30 mL'], vc: 0.2, L: 1.6, gap: 0, dil: 0, fine: 3.6 },
@@ -598,9 +718,11 @@ function velocita(valv, les, f) {
   /* onda a campana fra a e b con il picco alla frazione pk della durata (forma beta normalizzata) */
   const campana = (a, b, x, pk, k = 2.4) => { if (x <= a || x >= b) return 0; const s = (x - a) / (b - a), al = pk * k, be = (1 - pk) * k; return Math.pow(s, al) * Math.pow(1 - s, be) / (Math.pow(pk, al) * Math.pow(1 - pk, be)); };
   const L = les && les.valv === valv ? les : null, g = L ? L.g : null;
-  if (valv === 'aortica') {
+  if (valv === 'polmonare') {
+    out.push({v:0.85*campana(0.07,0.36,f,0.32),dir:1,dens:1});
+  } else if (valv === 'aortica') {
     const vm = L && L.tipo === 'stenosi' ? g.vmax : 1.1, pk = L && L.tipo === 'stenosi' ? 0.3 + 0.2 * (1 - g.ap) : 0.3;
-    out.push({ v: vm * campana(0.07, 0.37, f, pk), dir: 1, dens: 1 });
+    out.push({ v: vm * campana(0.07, 0.36, f, pk), dir: 1, dens: 1 });
     if (L && L.tipo === 'insufficienza' && f > 0.40) { const s = (f - 0.40) / 0.58; if (s < 1) out.push({ v: (4.4 - (4.4 - g.fine) * s) * liscio(0.40, 0.43, f), dir: -1, dens: 0.4 + 0.6 * (g.vc / 0.8) }); }
   } else if (valv === 'mitrale' || valv === 'tricuspide') {
     const k = valv === 'mitrale' ? 1 : 0.62;
@@ -640,6 +762,15 @@ function suPelle(Tr, ro, rd) {
   const p = add(ro, mul(rd, t)); if (p[1] > Tr.giugulo + 2 * Tr.cm || p[1] < Tr.basso) return null; return p;
 }
 /* la sonda scivola sulla cute mantenendo lo stesso angolo rispetto alla superficie */
+function contattoRelativo(Tr, base, inizio, fine) {
+  const ang=p=>Math.atan2((p[0]-Tr.x0)/Tr.a,(p[2]-Tr.zc)/Tr.b);
+  const delta=ang(fine)-ang(inizio), a=ang(base)+delta;
+  const y=Math.max(Tr.basso,Math.min(Tr.giugulo+2*Tr.cm,base[1]+fine[1]-inizio[1]));
+  // La superficie giugulare è arretrata rispetto al cilindro toracico.
+  const r0=Math.hypot((base[0]-Tr.x0)/Tr.a,(base[2]-Tr.zc)/Tr.b);
+  const dist=Math.hypot(delta*Tr.a,y-base[1]), r=1+(r0-1)*Math.exp(-((dist/(4*Tr.cm))**2));
+  return [Tr.x0+r*Tr.a*Math.sin(a),y,Tr.zc+r*Tr.b*Math.cos(a)];
+}
 function scivola(Tr, P, p) {
   const n0 = normalePelle(Tr, P.o), n1 = normalePelle(Tr, p), ax = cross(n0, n1), s = len(ax), c = dot(n0, n1);
   if (s < 1e-9) return Object.assign({}, P, { o: p });
@@ -667,15 +798,19 @@ function guida(Pc, Pt, Tr) {
 
 // Profondità radiale del bordo cardiaco nel settore, inclusa la deformazione
 // del quadro a fine diastole. Il margine è un parametro di inquadratura.
-function profonditaSezione(sezione, P, G, mezzo) {
+function profonditaSezione(sezione, P, G, mezzo, giaDeformata = false, vista = null) {
   const cm = G.Tr.cm, out = [0, 0, 0];
   let massimo = 0;
   for (const s of sezione) {
-    if (s.tipo !== 'mio' && s.tipo !== 'atrio') continue;
+    if(vista==='supra'){
+      if(!/^Aortic arch/.test(s.nome))continue;
+    }else if(vista==='sub-vci'){
+      if(!/^Inferior vena cava|^Right atrium/.test(s.nome))continue;
+    }else if(s.tipo!=='mio' && s.tipo!=='atrio')continue;
     for (const cat of s.catene) {
       for (let i = 0; i < cat.p.length; i += 3) {
-        deforma(G, cat.p.subarray(i, i + 3), 0, out);
-        const w = sub(out, P.o), x = dot(w, P.u), z = dot(w, P.d);
+        const p = cat.p.subarray(i, i + 3);
+        const w = sub(giaDeformata ? p : deforma(G, p, 0, out), P.o), x = dot(w, P.u), z = dot(w, P.d);
         if (z > 0 && Math.abs(x) <= z * Math.tan(mezzo)) massimo = Math.max(massimo, Math.hypot(x, z));
       }
     }
@@ -684,7 +819,39 @@ function profonditaSezione(sezione, P, G, mezzo) {
   return Math.min(24, Math.max(8, Math.ceil(massimo ? massimo / cm + margine : P.prof / cm)));
 }
 
-const API = { centratoNelSettore, profonditaSezione, VALVULOPATIE, velocita, misureCW, orienta3, normalePelle, suPelle, scivola, guida, REALE, INCLINAZIONE, FINESTRA, correggiSetto, assi, salda, taglia, unisci, tipoDi, reperi, deforma, contrazione, piano, orienta, valvole, apertura, torace, ingresso, frazione, classeFE, VISTE, QUADRI };
+  /* direzione del flusso anterogrado: il riempimento va dall'anello atrioventricolare verso la punta, l'eiezione
+     dalla punta verso la valvola aortica (le linee di flusso del ventricolo sinistro convergono sull'efflusso) */
+  function direzioneFlusso(G,v) {
+    if(v.nome==='polmonare')return v.n;
+    if(v.nome==='tricuspide')return norm(add(mul(norm(sub(G.cRV,v.c)),.75),mul(v.n,.25)));
+    const A = assi(G); return v.tipo === 'sl' ? norm(add(mul(norm(sub(v.c, A.apE)), 0.7), mul(v.n, 0.3))) : norm(add(mul(norm(sub(A.apE, v.c)), 0.75), mul(v.n, 0.25))); }
+  function gettiValvolari(G,valvoleAttuali,lesione,fase,contrazioneAttuale=0) {
+    const out = [], cm = G.Tr.cm, vv = nm => valvoleAttuali.find(v => v.nome === nm);
+    for (const nm of ['mitrale', 'tricuspide', 'aortica','polmonare']) {
+      const v = vv(nm); if (!v) continue; const c = velocita(nm, lesione, fase).find(x => x.dir === 1); if (!c) continue;
+      const st = lesione && lesione.valv === nm && lesione.tipo === 'stenosi', fd = direzioneFlusso(G,v);
+      if (st) out.push({ valve:nm, reverse:false, o: v.c, d: fd, L: 4.5 * cm, w0: Math.max(0.25 * cm, 2 * lesione.g.ap * v.r * 0.5), w1: 1.6 * cm, v: c.v, pisa: 0.5 * cm });
+      else if(nm==='polmonare' && G.assePolmonare?.length){
+        // La radice e il tronco cambiano direzione. Il getto condivide la linea
+        // centrale registrata del vaso e la deformazione del fotogramma.
+        const path=[sub(v.c,mul(fd,1.5*cm)),v.c,...G.assePolmonare.map(p=>deforma(G,p,contrazioneAttuale,[]))];
+        for(let i=1;i<path.length;i++){
+          const delta=sub(path[i],path[i-1]),length=len(delta);
+          if(length>1e-5)out.push({valve:nm,reverse:false,o:path[i-1],d:mul(delta,1/length),L:length,w0:1.2*cm,w1:1.2*cm,v:c.v});
+        }
+      }
+      else if (v.tipo === 'sl') out.push({ valve:nm, reverse:false, o: sub(v.c, mul(fd, 2.0 * cm)), d: fd, L: 4.4 * cm, w0: 1.2 * cm, w1: 1.5 * cm, v: c.v });
+      else out.push({ valve:nm, reverse:false, o: v.c, d: fd, L: (nm === 'mitrale' ? 4.6 : 3.8) * cm * Math.min(1, 0.35 + c.v / 0.8), w0: 1.1 * v.r, w1: 0.8 * v.r, v: c.v });
+    }
+    if (lesione && lesione.tipo === 'insufficienza') {
+      const v = vv(lesione.valv), c = v && velocita(lesione.valv, lesione, fase).find(x => x.dir === -1);
+      if (c) { const e = Math.min(1, c.v / (lesione.valv === 'mitrale' ? 4 : lesione.valv === 'aortica' ? 3.5 : 2.2)), g = lesione.g;
+        out.push({ valve:v.nome, reverse:true, o: v.c, d: mul(direzioneFlusso(G,v), -1), L: g.L * cm * (0.35 + 0.65 * e), w0: g.vc * cm, w1: (g.vc + g.L * 0.42) * cm, v: c.v, pisa: (0.25 + 0.9 * g.vc) * cm }); }
+    }
+    return out;
+  }
+
+const API = { gettiValvolari, contattoRelativo, centratoNelSettore, profonditaSezione, VALVULOPATIE, velocita, misureCW, orienta3, normalePelle, suPelle, scivola, guida, REALE, INCLINAZIONE, FINESTRA, correggiSetto, assi, salda, taglia, unisci, tipoDi, reperi, deforma, contrazione, piano, orienta, valvole, apertura, torace, ingresso, frazione, classeFE, VISTE, QUADRI };
 if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
 
 /* ====================================================================== interfaccia */
@@ -696,11 +863,11 @@ const MEZZO = Math.PI / 4;      // semiapertura del settore: 45°
 
 function avvia() {
   const vista = $('#v-eco'); if (!vista || !root.THREE || !root.THREE.GLTFLoader) return;
-  const T = root.THREE;
-  const FINESTRE = [['Parasternale', ['plax', 'psax-ao', 'psax-mv', 'psax-pm', 'psax-ap']], ['Apicale', ['a4c', 'a5c', 'a2c', 'a3c']], ['Sottocostale', ['sub']]];
+  const T = root.THREE, sezioni = root.EcoSezioni;
+  const FINESTRE = [['Parasternale', ['plax', 'psax-ao', 'psax-mv', 'psax-pm', 'psax-ap']], ['Apicale', ['a4c', 'a5c', 'a2c', 'a3c']], ['Afflusso ed efflusso destro', ['rv-in','rv-out','rv-focus']], ['Sottocostale', ['sub','sub-vci']], ['Soprasternale',['supra']]];
   vista.innerHTML =
     '<div class="eco-3dpane"><canvas id="eco3d"></canvas>' +
-      '<div class="eco-3dtop"><h3 id="eco3dTitolo"></h3><div class="eco-strati" id="ecoStrati"><button data-s="fantasma" class="on" title="Sonda fantasma sulla proiezione bersaglio">Fantasma</button><button data-s="pelle" class="on">Pelle</button><button data-s="scheletro" class="on">Scheletro</button><button data-s="polmone">Polmoni</button><button data-s="fegato" class="on">Fegato</button><button type="button" id="ecoIspeziona" disabled>Cuore e grossi vasi</button></div></div>' +
+      '<div class="eco-3dtop"><h3 id="eco3dTitolo"></h3><div class="eco-strati" id="ecoStrati"><button data-s="fantasma" class="on" title="Sonda fantasma sulla proiezione bersaglio">Fantasma</button><button data-s="pelle" class="on">Pelle</button><button data-s="scheletro" class="on">Scheletro</button><button data-s="polmone">Polmoni</button><button data-s="fegato" class="on">Fegato</button><button type="button" id="ecoMappa" aria-pressed="false" title="Cambia localizzatore conservando la posa della sonda" disabled>Localizzatore 3D</button><button type="button" id="ecoIspeziona" disabled>Cuore e grossi vasi</button></div></div>' +
       '<div class="eco-manovre"><label>Manovra <select id="ecoManovra" data-native aria-label="Manovra della sonda"><option value="auto">Presa libera</option><option value="presa">Scorri sulla cute</option><option value="anello">Ruota</option><option value="fan">Ventaglio</option><option value="rock">Bascula</option></select></label><span class="eco-3dhint"></span></div></div>' +
     '<div class="eco-main">' +
       '<div class="eco-guida" id="ecoGuida"><b>Carico il modello…</b><span></span></div>' +
@@ -709,13 +876,18 @@ function avvia() {
         '<div class="eco-bmode-comandi"><label>Immagine <select id="ecoMotore"><option value="classico">B-mode classico</option><option value="nuovo">Nuovo B-mode sperimentale</option></select></label><span id="ecoMotoreStato" role="status">Canvas 2D</span></div>' +
         '<details class="eco-bmode-avanzati"><summary>Formazione dell’immagine</summary><p>Il nuovo B-mode lega la grana al tessuto e applica una risposta impulsiva ridotta. La geometria resta quella attuale; non è ancora una simulazione acustica volumetrica completa.</p><div class="eco-ctl"><label>Gamma dinamica <output id="ecoDbV">60 dB</output><input id="ecoDb" type="range" min="40" max="80" value="60"></label><label>Fuoco <output id="ecoFuocoV">10 cm</output><input id="ecoFuoco" type="range" min="2" max="24" value="10"></label></div><label class="eco-bmode-check"><input id="ecoRiverbero" type="checkbox" checked> Riverbero di campo vicino (modello)</label><div class="eco-tgc">' + Array.from({length:8}, (_, i) => '<label>TGC ' + (i+1) + '<input type="range" class="ecoTgc" aria-label="Correzione TGC zona ' + (i+1) + ' in dB" min="-12" max="12" value="0"></label>').join('') + '</div><p class="eco-fonte">TGC: compensazione automatica più correzione per otto zone. Parametri acustici del modello e diffusori: <a href="https://field-ii.dk/program_code/matlab_8.20/m_files/users_guide.pdf" target="_blank" rel="noopener">Jensen, Field II user’s guide, 2014</a>. Implementazione semplificata originale, non Field II.</p></details>' +
         '<div class="eco-ctl">' +
-        '<label>Ruota <output id="ecoRotV">0°</output><input type="range" id="ecoRot" min="-180" max="180" value="0" step="1"></label>' +
-        '<label>Ventaglio <output id="ecoFanV">0°</output><input type="range" id="ecoFan" min="-45" max="45" value="0" step="1"></label>' +
-        '<label>Bascula <output id="ecoIncV">0°</output><input type="range" id="ecoInc" min="-45" max="45" value="0" step="1"></label>' +
+        '<label>Ruota <output id="ecoRotV">0°</output><input type="range" id="ecoRot" min="-180" max="180" value="0" step="0.1"></label>' +
+        '<label>Ventaglio <output id="ecoFanV">0°</output><input type="range" id="ecoFan" min="-45" max="45" value="0" step="0.1"></label>' +
+        '<label>Bascula <output id="ecoIncV">0°</output><input type="range" id="ecoInc" min="-45" max="45" value="0" step="0.1"></label>' +
         '<label>Profondità <output id="ecoProfV">auto</output><input type="range" id="ecoProf" min="8" max="24" value="16" step="1"></label>' +
         '</div>' +
         '<div class="eco-viste" id="ecoViste">' + FINESTRE.map(([n, ids]) => '<div class="eco-fin"><span>' + esc(n) + '</span><div>' + ids.map(id => { const v = VISTE.find(x => x.id === id); return '<button data-v="' + id + '">' + esc(v.breve) + '</button>'; }).join('') + '</div></div>').join('') + '<button id="ecoPassaggio" type="button">Dalla quattro alla cinque camere</button></div>' +
-        '<div class="eco-riga"><button class="btn" id="ecoZero" title="Porta la sonda sulla proiezione bersaglio">Posiziona</button><button class="btn" id="ecoAllena" title="La sonda parte fuori posizione: trova la proiezione seguendo la guida">Allenati</button><button class="btn" id="ecoPausa">Pausa</button><button class="btn" id="ecoTD" title="Ferma il modello in telediastole">Telediastole</button><button class="btn" id="ecoTS" title="Ferma il modello in telesistole">Telesistole</button><button class="btn" id="ecoEt">Etichette</button><button class="btn" id="ecoOssa" title="Ombre e riflessi di coste e sterno">Coste</button><button class="btn" id="ecoCal">Calibro</button><button class="btn" id="ecoMMb">M-mode</button><button class="btn" id="ecoColor" title="Color Doppler: rosso verso la sonda, blu in allontanamento, mosaico = turbolenza">Color</button><button class="btn" id="ecoCW" title="Doppler continuo lungo la linea tratteggiata">Doppler CW</button></div>' +
+        '<div class="eco-riga"><button class="btn" id="ecoZero" title="Porta la sonda sulla proiezione bersaglio">Posiziona</button><button class="btn" id="ecoAllena" title="La sonda parte fuori posizione: trova la proiezione seguendo la guida">Allenati</button><button class="btn" id="ecoPausa">Pausa</button><button class="btn" id="ecoTD" title="Ferma il modello in telediastole">Telediastole</button><button class="btn" id="ecoTS" title="Ferma il modello in telesistole">Telesistole</button><button class="btn" id="ecoEt">Etichette</button><button class="btn" id="ecoOssa" title="Ombre e riflessi di coste e sterno">Coste</button><button class="btn" id="ecoCal">Calibro</button><button class="btn" id="ecoMMb">M-mode</button><button class="btn" id="ecoColor" title="Color Doppler: rosso verso la sonda, blu in allontanamento, aliasing oltre la scala selezionata">Color</button><button class="btn" id="ecoCW" title="Doppler continuo lungo la linea tratteggiata">Doppler CW</button><button class="btn" id="ecoPW" title="Doppler pulsato a profondità selezionata">Doppler PW</button></div>' +
+        '<div class="eco-ctl" id="ecoPWComandi" hidden><label>Segnale <select id="ecoPWSorgente" data-native><option value="sangue">Flusso ematico</option><option value="tessuto">TDI · anello mitralico o tricuspidale</option></select></label><label>Profondità campione PW <output id="ecoGateV">8 cm</output><input id="ecoGate" type="range" min="0.5" max="24" step="0.1" value="8"></label><label>Limite di Nyquist <output id="ecoNyqV">100 cm/s</output><input id="ecoNyq" type="range" min="20" max="200" step="5" value="100"></label></div>' +
+        '<div class="eco-ctl"><label>Ciclo cardiaco <output id="ecoCineV">0%</output><input id="ecoCine" type="range" min="0" max="999" step="1" value="0" aria-label="Fotogramma del ciclo cardiaco"></label></div>' +
+        '<details id="ecoStudio" class="eco-bmode-avanzati"><summary>Secondo piano e studio delle valvole</summary><label>Vista <select id="ecoStudioModo" data-native><option value="biplano">Piano anatomico ortogonale</option><option value="mitrale">Mitrale dal lato atriale</option><option value="tricuspide">Tricuspide dal lato atriale</option><option value="aortica">Aortica dal vaso</option><option value="polmonare">Polmonare dal vaso</option></select></label><canvas id="ecoStudioTela" width="420" height="260" aria-label="Vista anatomica sincronizzata con il ciclo"></canvas><p>Usa il cursore del ciclo per fermare il movimento dei lembi ricostruiti. Il secondo piano passa dallo stesso punto di appoggio della sonda e interseca il primo a 90°.</p></details>' +
+        '<details class="eco-bmode-avanzati" id="ecoSimpson"><summary>Volume del VS e frazione di eiezione · Simpson biplano</summary><p>Parti da un’inserzione mitralica. Traccia l’endocardio fino all’apice e risali all’altra inserzione. Segui il bordo endocardico del miocardio compatto. Acquisisci quattro contorni per calcolare la FE. <a href="https://www.asecho.org/wp-content/uploads/2015/01/ChamberQuantification2015.pdf" target="_blank" rel="noopener">Metodo ASE/EACVI</a></p><label>Contorno <select id="ecoSimScelta" data-native><option value="a4c-d">Quattro camere · telediastole</option><option value="a2c-d">Due camere · telediastole</option><option value="a4c-s">Quattro camere · telesistole</option><option value="a2c-s">Due camere · telesistole</option></select></label><div class="eco-riga"><button id="ecoSimInizia">Inizia traccia</button><button id="ecoSimIndietro" disabled>Annulla ultimo punto</button><button id="ecoSimFine" disabled>Completa contorno</button><button id="ecoSimCancella">Azzera misure</button></div><div id="ecoSimStato" role="status"></div><output id="ecoSimRis"></output></details>' +
+        '<details id="ecoArchivio" class="eco-bmode-avanzati"><summary>Acquisizioni e confronto</summary><button type="button" id="ecoAcquisisci">Acquisisci fotogramma</button><span id="ecoAcqStato" role="status"></span><div id="ecoAcquisizioni"></div></details>' +
         '<p class="eco-aiuto" id="ecoAiuto"></p>' +
         '<div class="eco-ctl">' +
         '<label>Guadagno <output id="ecoGuaV">0</output><input type="range" id="ecoGua" min="-10" max="10" value="0" step="1"></label>' +
@@ -726,16 +898,16 @@ function avvia() {
         '<div class="eco-quadri"><span>Valvulopatia</span><div id="ecoValv"><button data-l="" class="on">Nessuna</button>' + VALVULOPATIE.map(l => '<button data-l="' + l.id + '">' + esc(l.nome) + '</button>').join('') + '</div>' +
           '<div id="ecoGradi" class="eco-gradi"><button data-g="lieve">Lieve</button><button data-g="moderata" class="on">Moderata</button><button data-g="severa">Severa</button></div><div class="eco-quadro-testo" id="ecoVTesto"></div></div>' +
         '<div class="eco-testo" id="ecoTesto"></div>' +
-        '<p class="eco-nota">Simulazione geometrica a scopo didattico: non è un’ecografia reale. Sezione calcolata dal modello anatomico Z-Anatomy (CC BY-SA 4.0); tessitura e movimento sono sintetici, le valvole sono ricostruite (il modello non ha i lembi anteriori). Color Doppler e Doppler continuo sono modelli didattici: le velocità sono scelte dentro gli intervalli delle linee guida, non misurate. Non certificata da un cardiologo.</p>' +
+        '<p class="eco-nota">Simulazione geometrica a scopo didattico: non è un’ecografia reale. Sezione calcolata dal modello anatomico Z-Anatomy (CC BY-SA 4.0); tessitura e movimento sono sintetici, le valvole sono ricostruite (il modello non ha i lembi anteriori). Color, CW e PW campionano flussi sintetici. Nel PW puoi spostare il volume campione e cambiare la scala. Le velocità del modello sono illustrative. Non certificata da un cardiologo.</p>' +
       '</div>' +
     '</div>';
 
   const tela = $('#ecoTela'), cx = tela.getContext('2d'), stato = $('#ecoStato');
   const masc = document.createElement('canvas'), mx = masc.getContext('2d');
-  let W = 0, H = 0, S = 1, ox = 0, oy = 0, grana = [], sfondo = null;
+  let W = 0, H = 0, S = 1, ox = 0, oy = 0, grana = null, immagineGrana = null;
   let M = null, G = null, V = [], P = null, sfoc = null, ossaM = [], scheletroM = [], fegatoM = [], taglioFegato = [], posEt = [], profUtente = 0, guadagno = 0, coste = true, calibro = false, misure = [], mmodo = false, mmAng = 0, sezione = [], idVista = 'a4c', rot = 0, incl = 0, fan = 0, posa = null, bersP = null, mosso = false, fantasma = true, esercizio = false, sporcoP = false, sondaG = null, lesione = null, grado = 'moderata', colore = false, doppler = false, fc = 70, contr = 1, etichette = true, pausa = false;
   let casoAvviato = false, passaggioApicale = false, allineata = false;
-  let fase = 0, ultimo = 0, attiva = false, raf = 0, quadro = 0, sporco3d = true, idQuadro = 'normale';
+  let fase = 0, ultimo = 0, attiva = false, raf = 0, sporco3d = true, idQuadro = 'normale';
   let profonditaAuto = null;
   let local2d = null, bmode = null, nuovoBmode = false, gammaDb = 60, fuoco = 10, riverbero = true;
   const tgc = new Float32Array(8);
@@ -771,26 +943,48 @@ function avvia() {
     mosso = true; sporcoP = true;
   }
 
-  /* ----- tessitura a grana d'arco, come lo speckle di una sonda settoriale ----- */
-  function casuale(i, j, k) { let h = (i * 374761393 + j * 668265263 + k * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
-  function creaGrana() {
-    grana = []; const w = Math.ceil(W / 2), h = Math.ceil(H / 2), ax = ox / 2, ay = oy / 2;
-    for (let k = 0; k < 4; k++) {
-      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), im = g.createImageData(w, h), D = im.data;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const dx = x - ax, dy = y - ay, r = Math.hypot(dx, dy), th = Math.atan2(dx, dy);
-        const a = casuale(Math.floor(r / 1.25), Math.floor(th * (r + 30) / 3.4), k), b = casuale(Math.floor(r / 2.6), Math.floor(th * (r + 30) / 7), k + 7);
-        const v = Math.min(255, 255 * (0.30 + 0.85 * Math.pow(a, 0.75) * (0.6 + 0.4 * b))), i = (y * w + x) * 4;
-        D[i] = D[i + 1] = D[i + 2] = v; D[i + 3] = 255;
+  const rumoreMateriale=root.ISO_ECO_BMODE_CORE.tramaCoerente();
+  function creaGrana(){
+    if(!grana)grana=document.createElement('canvas');
+    grana.width=Math.ceil(W/2);grana.height=Math.ceil(H/2);
+    immagineGrana=grana.getContext('2d').createImageData(grana.width,grana.height);
+  }
+  function tessitura(c){
+    const w=grana.width,h=grana.height,data=immagineGrana.data;
+    const freq=6/G.Tr.cm,dx=2/S,passo=8;
+    // Inversione locale del moto agli estremi di piccoli intervalli. I diffusori
+    // tra questi punti sono interpolati nella stessa base anatomica 3D.
+    const origine=[0,0,0],materiale=[0,0,0],f=[0,0,0];
+    function campione(x,y){
+      for(let k=0;k<3;k++)origine[k]=P.o[k]+P.d[k]*y+P.u[k]*x;
+      for(let k=0;k<3;k++)materiale[k]=origine[k];
+      if(c || G.q.dil)for(let j=0;j<4;j++){
+        deforma(G,materiale,c,f);for(let k=0;k<3;k++)materiale[k]+=origine[k]-f[k];
       }
-      g.putImageData(im, 0, 0); grana.push(c);
+      return materiale.map(v=>v*freq);
     }
-    sfondo = document.createElement('canvas'); sfondo.width = w; sfondo.height = h; const g = sfondo.getContext('2d'), im = g.createImageData(w, h), D = im.data;
-    for (let i = 0; i < w * h; i++) { const v = 10 + 26 * Math.pow(casuale(i % w, (i / w) | 0, 99), 3); D[i * 4] = D[i * 4 + 1] = D[i * 4 + 2] = v; D[i * 4 + 3] = 255; }
-    g.putImageData(im, 0, 0);
+    for(let y=0;y<h;y++){
+      const d=(2*y+1-oy)/S;
+      if(d<=0 || d>P.prof)continue;
+      const extent=Math.min(d,Math.sqrt(Math.max(0,P.prof*P.prof-d*d)));
+      const left=Math.max(0,Math.floor((ox-extent*S)/2)-1),end=Math.min(w,Math.ceil((ox+extent*S)/2)+1);
+      let start=campione((2*left+1-ox)/S,d);
+      for(let x=left;x<end;x+=passo){
+        const n=Math.min(passo,end-x),next=campione((2*x+1-ox)/S+n*dx,d);
+        const vx=(next[0]-start[0])/n,vy=(next[1]-start[1])/n,vz=(next[2]-start[2])/n;
+        for(let j=0;j<n;j++){
+          const a=start[0]+j*vx,b=start[1]+j*vy,z=start[2]+j*vz;
+          const amp=.67*rumoreMateriale(a,b,z)+.33*rumoreMateriale(a*2.31+8,b*2.31+5,z*2.31-7);
+          const i=4*(y*w+x+j);data[i]=data[i+1]=data[i+2]=Math.max(36,Math.min(255,1.48*amp-5));data[i+3]=255;
+        }
+        start=next;
+      }
+    }
+    grana.getContext('2d').putImageData(immagineGrana,0,0);
+    return grana;
   }
   function misura() {
-    const box = tela.getBoundingClientRect(), dpr = Math.min(root.devicePixelRatio || 1, 1.5);
+    const box = tela.getBoundingClientRect(), dpr = Math.min(root.devicePixelRatio || 1, 1.5,1440/Math.max(1,box.width),900/Math.max(1,box.height));
     const w = Math.max(280, Math.round(box.width * dpr)), h = Math.max(240, Math.round(box.height * dpr));
     if (w === W && h === H) return; W = w; H = h; tela.width = W; tela.height = H; masc.width = Math.ceil(W / 2); masc.height = Math.ceil(H / 2);
     ox = W / 2; oy = 30 * dpr; creaGrana(); scala();
@@ -798,20 +992,64 @@ function avvia() {
   function scala() { if (!P) return; S = Math.min((H - oy - 46) / P.prof, (W / 2 - 8) / (P.prof * Math.sin(MEZZO))); }
 
   /* ----- sezione ----- */
+  let materiali = [], modelloQuadro = null, ultimaC = NaN, ultimaFase = NaN;
+  let volumeEco;
+  let ultimaLesione, contrValvole, tagliValvole = [], superfici = [], valvoleAttuali = [];
+  function preparaTaglio() {
+    if (modelloQuadro !== G.q) {
+      materiali = M.filter(m=>m.tipo!=='valv').map(mesh=>({mesh,campo:sezioni.movimento(mesh,G,deforma)}));
+      modelloQuadro = G.q;
+    }
+    for (const item of materiali) item.facce = item.campo.candidati(P);
+    ultimaC = NaN; ultimaFase = NaN;
+  }
+  function aggiornaTessuti(c) {
+    if (ultimaC === c) return;
+    sezione = [];
+    for (const {mesh,campo,facce} of materiali) {
+      const attuale = campo.aggiorna(c);
+      if (mesh.attributo3d) {
+        mesh.attributo3d.array.set(attuale.pos);
+        mesh.attributo3d.needsUpdate = true;
+      }
+      if (!facce.length) continue;
+      const catene = taglia({pos:attuale.pos,tri:facce,nv:mesh.nv},P.o,P.n);
+      if (catene.length) sezione.push({tipo:mesh.tipo,nome:mesh.nome,catene});
+    }
+    ultimaC = c; aggiornaEtichette(c); sporco3d = true;
+  }
+  function aggiornaValvole(c) {
+    if (ultimaFase===fase && ultimaLesione===lesione && contrValvole===c) return;
+    tagliValvole = [];
+    valvoleAttuali = V.map((v,i)=>{
+      const les = lesione && lesione.valv===v.nome ? lesione : null;
+      let opening = apertura(v.tipo,fase);
+      if (les && les.tipo==='stenosi') opening *= les.g.ap;
+      if (les && les.tipo==='insufficienza') opening = Math.max(opening,les.g.gap || 0);
+      for (const leaf of superfici[i]) {
+        sezioni.animaLembo(leaf,G,c,opening,deforma);
+        if (leaf.attributo3d) leaf.attributo3d.needsUpdate = true;
+        tagliValvole.push({catene:taglia(leaf,P.o,P.n,true),spessore:les && les.tipo==='stenosi' ? 1+.6*les.g.sp : 1});
+      }
+      return sezioni.anelloAttuale(v,G,c,deforma);
+    });
+    ultimaFase=fase; ultimaLesione=lesione; contrValvole=c; sporco3d=true;
+  }
   function aggiorna() {
     if (!G) return;
     const D = Math.PI / 180; if (!posa) posa = piano(G, idVista); if (!bersP) bersP = piano(G, idVista);
     P = orienta3(posa, rot * D, fan * D, incl * D); if (profUtente) P.prof = profUtente * G.Tr.cm;
-    taglioFegato = fegatoM.flatMap(m => taglia(m, P.o, P.n).filter(ch => ch.chiusa));
-    sezione = [];
-    for (const m of M) { const c = taglia(m, P.o, P.n); if (c.length) sezione.push({ tipo: m.tipo, nome: m.nome, catene: c }); }
+    taglioFegato = fegatoM.map(m => taglia(m, P.o, P.n).filter(ch => ch.chiusa));
+    preparaTaglio(); aggiornaTessuti(profonditaAuto === null && !profUtente ? 0 : contrazione(fase)*contr);
     if (!profUtente) {
-      if (profonditaAuto === null) profonditaAuto = profonditaSezione(sezione, P, G, MEZZO);
+      if (profonditaAuto === null) profonditaAuto = profonditaSezione(sezione, P, G, MEZZO, true, idVista);
       P.prof = profonditaAuto * G.Tr.cm;
       $('#ecoProf').value = profonditaAuto;
       $('#ecoProfV').textContent = 'auto · ' + profonditaAuto + ' cm';
     }
-    guidaUI(); scala();
+    guidaUI(); scala(); calcolaOmbre(); sporco3d=true; if (ventaglio) posaVentaglio();
+  }
+  function aggiornaEtichette(c) {
     /* etichette: baricentro della sezione realmente visibile di ogni camera (cade nella cavità) */
     posEt = [];
     for (const [t, re] of [['VS', /^Left ventricle/], ['VD', /^Right ventricle/], ['AS', /^Left atrium/], ['AD', /^Right atrium/], ['Ao', /^Ascending aorta/], ['AP', /^Pulmonary trunk/]]) {
@@ -822,7 +1060,7 @@ function avvia() {
         const axis=M.find(m=>m.asseEtichetta)?.asseEtichetta || [];
         let sum=[0,0,0], count=0;
         for(let j=1;j<axis.length;j++)for(let i=0;i<12;i++) {
-          const p=add(axis[j-1],mul(sub(axis[j],axis[j-1]),(i+.5)/12)),w=sub(p,P.o);
+          const p=add(axis[j-1],mul(sub(axis[j],axis[j-1]),(i+.5)/12)),w=sub(deforma(G,p,c,[0,0,0]),P.o);
           const depth=dot(w,P.d), lateral=dot(w,P.u);
           if(Math.abs(dot(w,P.n))<.1 && depth>0 && depth<P.prof && Math.abs(lateral)<depth*Math.tan(MEZZO)){sum=add(sum,w);count++;}
         }
@@ -834,14 +1072,15 @@ function avvia() {
       if (n < 25) continue; posEt.push([t, sa / n, sb / n, n]);
     }
     /* valvola aortica nel piano (asse corto alla base): l'anello centrale è l'aorta */
-    const va = V.find(v => v.nome === 'aortica');
+    const anelli=V.map(v=>sezioni.anelloAttuale(v,G,c,deforma));
+    const va = anelli.find(v => v.nome === 'aortica');
     if (va && Math.abs(dot(P.n, va.n)) > 0.55) {
       const t = dot(sub(P.o, va.c), P.n) / dot(P.n, va.n);
       if (Math.abs(t) < 0.8 * va.r) { const c3 = add(va.c, mul(va.n, t)), w = sub(c3, P.o); posEt = posEt.filter(e => e[0] !== 'Ao' && e[0] !== 'VS' || Math.hypot(e[1] - dot(w, P.u), e[2] - dot(w, P.d)) > 2 * va.r); posEt.push(['Ao', dot(w, P.u), dot(w, P.d), 1e6]); }
     }
     /* asse corto alla mitrale o alla tricuspide: il pezzo d'atrio tagliato dietro l'anello non è una camera visibile */
     for (const [vn, et] of [['mitrale', 'AS'], ['tricuspide', 'AD']]) {
-      const vv = V.find(v => v.nome === vn); if (!vv || Math.abs(dot(P.n, vv.n)) < 0.55) continue;
+      const vv = anelli.find(v => v.nome === vn); if (!vv || Math.abs(dot(P.n, vv.n)) < 0.55) continue;
       const t = dot(sub(P.o, vv.c), P.n) / dot(P.n, vv.n), w = sub(add(vv.c, mul(vv.n, t)), P.o);
       posEt = posEt.filter(e => e[0] !== et || Math.hypot(e[1] - dot(w, P.u), e[2] - dot(w, P.d)) > 1.6 * vv.r);
     }
@@ -849,13 +1088,13 @@ function avvia() {
     posEt.sort((a, b) => b[3] - a[3]);
     posEt = posEt.filter((e, i) => posEt.slice(0, i).every(f => Math.hypot(e[1] - f[1], e[2] - f[2]) > 1.6 * G.Tr.cm));
     sezione.sort((a, b) => ORDINE[a.tipo] - ORDINE[b.tipo]);
-    calcolaOmbre(); sporco3d = true; if (ventaglio) posaVentaglio();
+
   }
-  const tmp = [0, 0, 0], q = [0, 0, 0];
+  const tmp = [0, 0, 0];
   function traccia(g, cat, c, k) {
     const p = cat.p, o = P.o, u = P.u, d = P.d;
     for (let i = 0; i < p.length; i += 3) {
-      q[0] = p[i]; q[1] = p[i + 1]; q[2] = p[i + 2]; deforma(G, q, c, tmp);
+      tmp[0]=p[i]; tmp[1]=p[i+1]; tmp[2]=p[i+2];
       const x = ((tmp[0] - o[0]) * u[0] + (tmp[1] - o[1]) * u[1] + (tmp[2] - o[2]) * u[2]) * S * k + ox * k, y = ((tmp[0] - o[0]) * d[0] + (tmp[1] - o[1]) * d[1] + (tmp[2] - o[2]) * d[2]) * S * k + oy * k;
       if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
     }
@@ -864,8 +1103,9 @@ function avvia() {
   function settore(g, k) { const R = P.prof * S * k; g.beginPath(); g.moveTo(ox * k, oy * k); g.arc(ox * k, oy * k, R, Math.PI / 2 - MEZZO, Math.PI / 2 + MEZZO); g.closePath(); }
   function speculare(lumi, cat, c) {
     const p = cat.p, o = P.o, u = P.u, d = P.d, k = 0.5; let px = 0, py = 0;
-    for (let i = 0, j = 0; i < p.length; i += 3, j++) {
-      q[0] = p[i]; q[1] = p[i + 1]; q[2] = p[i + 2]; deforma(G, q, c, tmp);
+    for (let j=0;j<p.length/3+(cat.chiusa ? 1 : 0);j++) {
+      const i=3*j%p.length;
+      tmp[0]=p[i]; tmp[1]=p[i+1]; tmp[2]=p[i+2];
       const x = ((tmp[0] - o[0]) * u[0] + (tmp[1] - o[1]) * u[1] + (tmp[2] - o[2]) * u[2]) * S * k + ox * k, y = ((tmp[0] - o[0]) * d[0] + (tmp[1] - o[1]) * d[1] + (tmp[2] - o[2]) * d[2]) * S * k + oy * k;
       if (j) {
         const sx = x - px, sy = y - py, rx = (x + px) / 2 - ox * k, ry = (y + py) / 2 - oy * k, ls = Math.hypot(sx, sy), lr = Math.hypot(rx, ry);
@@ -875,7 +1115,7 @@ function avvia() {
     }
   }
   /* Ombre acustiche delle coste: per ogni direzione del settore, la profondità della prima superficie ossea nel piano. */
-  const NB = 240; let ombre = null;
+  const NB = 240; let ombre = null, penombra = null;
   function calcolaOmbre() {
     ombre = null; if (!ossaM.length || !P) return;
     const r = new Float32Array(NB).fill(1e9);
@@ -887,24 +1127,54 @@ function avvia() {
         const A = polare(p, s * 3), B = polare(p, ((s + 1) % n) * 3); if (A[2] <= 0 || B[2] <= 0) continue;
         if (Math.hypot(p[s * 3] - p[((s + 1) % n) * 3], p[s * 3 + 1] - p[((s + 1) % n) * 3 + 1], p[s * 3 + 2] - p[((s + 1) % n) * 3 + 2]) > lmax) continue;
         let b0 = Math.floor((A[0] + MEZZO) / (2 * MEZZO) * NB), b1 = Math.floor((B[0] + MEZZO) / (2 * MEZZO) * NB);
-        const rA = A[1], rB = B[1]; if (b0 > b1) { const t = b0; b0 = b1; b1 = t; }
+        let rA = A[1], rB = B[1]; if (b0 > b1) { [b0,b1]=[b1,b0]; [rA,rB]=[rB,rA]; }
         for (let b = Math.max(0, b0); b <= Math.min(NB - 1, b1); b++) { const t = b1 > b0 ? (b - b0) / (b1 - b0) : 0, rr = rA + (rB - rA) * t; if (rr < r[b]) r[b] = rr; }
       }
     }
     ombre = r;
   }
+  function ritagliaFinestra(g) {
+    g.beginPath(); g.moveTo(ox,oy);
+    for(let i=0;i<NB;i++) {
+      const r=Math.min(P.prof,ombre[i])*S;
+      for(const j of [i,i+1]) {
+        const a=-MEZZO+2*MEZZO*j/NB;
+        g.lineTo(ox+r*Math.sin(a),oy+r*Math.cos(a));
+      }
+    }
+    g.closePath(); g.clip();
+  }
+  function ombraAcustica(w,h,k){
+    const sk=S*k;
+    if(penombra && penombra.raggi===ombre && penombra.scala===sk && penombra.tela.width===w && penombra.tela.height===h)return penombra.tela;
+    const tela=penombra?.tela || document.createElement('canvas');
+    tela.width=w;tela.height=h;
+    const g=tela.getContext('2d'),img=g.createImageData(w,h),data=img.data;
+    const nr=192,table=root.ISO_ECO_BMODE_CORE.trasmissioneOssea(ombre,P.prof,.26*G.Tr.cm,nr);
+    data.fill(255);
+    for(let y=0;y<h;y++){
+      const dy=y+.5-oy*k;if(dy<=0)continue;
+      const span=Math.min(dy,Math.sqrt(Math.max(0,(P.prof*sk)**2-dy*dy)));
+      const min=Math.max(0,Math.floor(ox*k-span)),max=Math.min(w,Math.ceil(ox*k+span));
+      for(let x=min;x<max;x++){
+        const dx=x+.5-ox*k,depth=Math.min(nr-1,Math.floor(Math.hypot(dx,dy)*nr/(P.prof*sk)));
+        const b=Math.min(NB-1,Math.max(0,Math.floor((Math.atan2(dx,dy)+MEZZO)*NB/(2*MEZZO))));
+        const a=table[depth*NB+b],offset=4*(y*w+x);
+        data[offset]=data[offset+1]=data[offset+2]=a;
+      }
+    }
+    g.putImageData(img,0,0);penombra={raggi:ombre,scala:sk,tela};return tela;
+  }
   function disegnaOmbre(g, k) {
     if (!ombre) return; const cx = g, OX = ox * k, OY = oy * k, S0 = S * k;
-    const R = P.prof * S0 * 1.02;
+    cx.save();cx.globalCompositeOperation='multiply';
+    cx.drawImage(ombraAcustica(cx.canvas.width,cx.canvas.height,k),0,0);cx.restore();
     for (let b = 0; b < NB; ) {
       if (ombre[b] > 1e8) { b++; continue; }
       let e = b; while (e + 1 < NB && ombre[e + 1] < 1e8 && Math.abs(ombre[e + 1] - ombre[e]) < 0.6 * G.Tr.cm) e++;
-      const t0 = -MEZZO + 2 * MEZZO * b / NB, t1 = -MEZZO + 2 * MEZZO * (e + 1) / NB, polar = (t, rr) => [OX + Math.sin(t) * rr, OY + Math.cos(t) * rr];
+      const polar = (t, rr) => [OX + Math.sin(t) * rr, OY + Math.cos(t) * rr];
       /* superficie ossea brillante, poi ombra che si allarga verso il fondo */
       const ang = j => -MEZZO + 2 * MEZZO * j / NB;
-      cx.beginPath(); for (let j = b; j <= e + 1; j++) { const pnt = polar(ang(j), ombre[Math.min(j, e)] * S0); if (j === b) cx.moveTo(pnt[0], pnt[1]); else cx.lineTo(pnt[0], pnt[1]); }
-      for (let j = e + 1; j >= b; j--) { const pnt = polar(ang(j), R); cx.lineTo(pnt[0], pnt[1]); }
-      cx.closePath(); cx.fillStyle = 'rgba(0,0,0,0.9)'; cx.fill();
       cx.beginPath(); for (let j = b; j <= e + 1; j++) { const pnt = polar(ang(j), ombre[Math.min(j, e)] * S0); if (j === b) cx.moveTo(pnt[0], pnt[1]); else cx.lineTo(pnt[0], pnt[1]); }
       cx.strokeStyle = 'rgb(235,235,235)'; cx.lineWidth = Math.max(1.2, 0.18 * G.Tr.cm * S0); cx.stroke();
       b = e + 1;
@@ -913,43 +1183,37 @@ function avvia() {
   function disegna() {
     if (!P) return;
     const c = contrazione(fase) * contr, w2 = masc.width, h2 = masc.height;
-    mx.setTransform(1, 0, 0, 1, 0, 0); mx.globalCompositeOperation = 'source-over'; mx.fillStyle = '#000'; mx.fillRect(0, 0, w2, h2);
+    aggiornaTessuti(c); aggiornaValvole(c);
+    mx.setTransform(1, 0, 0, 1, 0, 0); mx.globalCompositeOperation = 'source-over'; mx.fillStyle = 'rgb(40,40,40)'; mx.fillRect(0, 0, w2, h2);
     mx.lineJoin = 'round';
     {   /* campo vicino: parete toracica (circa 1,5 cm), o fegato nella finestra sottocostale */
       const cm = G.Tr.cm * S * 0.5, r = 1.6 * cm;
       const gr = mx.createRadialGradient(ox * 0.5, oy * 0.5, 0, ox * 0.5, oy * 0.5, r); gr.addColorStop(0, 'rgb(95,95,95)'); gr.addColorStop(0.85, 'rgb(55,55,55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
       mx.fillStyle = gr; mx.beginPath(); mx.moveTo(ox * 0.5, oy * 0.5); mx.arc(ox * 0.5, oy * 0.5, r, Math.PI / 2 - MEZZO, Math.PI / 2 + MEZZO); mx.closePath(); mx.fill();
     }
-    if (taglioFegato.length) {
-      // The liver is fixed to the thorax. Use the true intersection with the
-      // beam, independent of the selected preset and of myocardial contraction.
-      mx.beginPath();
-      for (const cat of taglioFegato) {
-        for (let i=0;i<cat.p.length;i+=3) {
-          const w=[cat.p[i]-P.o[0],cat.p[i+1]-P.o[1],cat.p[i+2]-P.o[2]];
-          const x=(ox+dot(w,P.u)*S)*.5,y=(oy+dot(w,P.d)*S)*.5;
-          if(i)mx.lineTo(x,y);else mx.moveTo(x,y);
-        }
-        mx.closePath();
-      }
-      mx.fillStyle='rgb(137,137,137)';mx.fill();
+    // Ogni segmento epatico occupa un volume proprio. Un segmento vicino
+    // non può cancellarlo per effetto del verso arbitrario dei suoi contorni.
+    mx.fillStyle='rgb(137,137,137)';
+    for(const contorni of taglioFegato)if(contorni.length){
+      mx.beginPath();for(const ch of contorni)traccia(mx,ch,c,.5);
+      mx.fill('evenodd');
     }
     pareti(c);
-    mx.globalCompositeOperation = 'lighter'; mx.drawImage(pm, 0, 0, w2, h2); mx.globalCompositeOperation = 'source-over';
+    mx.drawImage(pm, 0, 0, w2, h2);
     /* Riflessione speculare: un'interfaccia perpendicolare al fascio rimanda molta energia alla sonda (bordo brillante),
        una parallela quasi nulla (perdita di segnale, tipica della parete laterale in quattro camere). */
     const lumi = [new Path2D(), new Path2D(), new Path2D()];
     for (const s of sezione) {
       if (s.tipo === 'valv') continue;   // le valvole sono ricostruite e animate più sotto
-      if (s.tipo === 'pap') {
-        mx.beginPath(); for (const cat of s.catene) if (cat.chiusa) traccia(mx, cat, c, 0.5);
-        mx.fillStyle = 'rgb(165,165,165)'; mx.fill('evenodd');
-      }
       if (s.tipo !== 'cor') for (const cat of s.catene) speculare(lumi, cat, c);
     }
     mx.lineCap = 'round';
     [['rgba(170,170,170,.35)', 0.7], ['rgba(205,205,205,.75)', 0.9], ['rgba(245,245,245,1)', 1.4]].forEach(([col, lw], i) => { mx.strokeStyle = col; mx.lineWidth = lw; mx.stroke(lumi[i]); });
     mx.lineCap = 'butt';
+    // Il tratto di Canvas è simmetrico e invaderebbe il sangue con mezzo
+    // spessore. Deposita l'eco sul lato tissutale prima della risposta acustica.
+    // I lembi attraversano realmente il lume e vengono sovrapposti dopo.
+    mx.drawImage(lumeNetto,0,0);
     disegnaValvole(c, 0.5);
     if (coste) disegnaOmbre(mx, 0.5);      // coste: superficie brillante e ombra acustica, sotto la grana (disattivabile per studiare l'anatomia)
     cx.setTransform(1, 0, 0, 1, 0, 0); cx.globalCompositeOperation = 'source-over'; cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H);
@@ -966,20 +1230,27 @@ function avvia() {
       if (!sfoc) { sfoc = document.createElement('canvas'); }
       const sw = Math.max(8, Math.round(masc.width / 4)), sh = Math.max(8, Math.round(masc.height / 4)); if (sfoc.width !== sw || sfoc.height !== sh) { sfoc.width = sw; sfoc.height = sh; }
       const sg = sfoc.getContext('2d'); sg.imageSmoothingEnabled = true; sg.drawImage(masc, 0, 0, sw, sh);
-      cx.save(); cx.beginPath(); cx.arc(ox, oy, P.prof * S * 1.05, 0, 2 * Math.PI); cx.arc(ox, oy, P.prof * S * 0.45, 0, 2 * Math.PI, true); cx.clip('evenodd');
+      const radius=P.prof*S*sw/W, x=ox*sw/W,y=oy*sh/H;
+      const blend=sg.createRadialGradient(x,y,0,x,y,radius);
+      blend.addColorStop(0,'transparent');blend.addColorStop(.35,'transparent');blend.addColorStop(1,'#fff');
+      sg.globalCompositeOperation='destination-in';sg.fillStyle=blend;sg.fillRect(0,0,sw,sh);sg.globalCompositeOperation='source-over';
+      cx.save();
       cx.globalAlpha = 0.55; cx.drawImage(sfoc, 0, 0, W, H); cx.globalAlpha = 1; cx.restore();
     }
-    cx.globalCompositeOperation = 'multiply'; cx.drawImage(grana[(quadro >> 1) & 3], 0, 0, W, H);
+    cx.globalCompositeOperation = 'multiply'; cx.drawImage(tessitura(c), 0, 0, W, H);
     const gr = cx.createRadialGradient(ox, oy, 0, ox, oy, P.prof * S); gr.addColorStop(0, '#fff'); gr.addColorStop(0.5, '#e2e2e2'); gr.addColorStop(1, '#9a9a9a'); cx.fillStyle = gr; cx.fillRect(0, 0, W, H);
-    cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = 0.55; cx.drawImage(sfondo, ((quadro * 7) % 9) - 4, ((quadro * 5) % 7) - 3, W + 8, H + 6); cx.globalAlpha = 1;
+    cx.globalCompositeOperation = 'source-over';
     const vic = cx.createRadialGradient(ox, oy, 0, ox, oy, 26); vic.addColorStop(0, 'rgba(230,230,230,.9)'); vic.addColorStop(1, 'rgba(230,230,230,0)'); cx.fillStyle = vic; cx.fillRect(ox - 30, oy - 4, 60, 34);
     if (guadagno < 0) { cx.fillStyle = 'rgba(0,0,0,' + (-guadagno / 13) + ')'; cx.fillRect(0, 0, W, H); }
     }
-    cx.globalCompositeOperation = 'source-over'; if (colore) disegnaColore();
+    cx.globalCompositeOperation='source-over';
+    if (colore || consoleEco.mask()) disegnaColore(c);
+    if (consoleEco.contours() || consoleEco.highlight() || consoleEco.audit()) contorniDiagnostici(c);
+
     cx.restore(); cx.globalCompositeOperation = 'source-over';
     if (mmodo && !pausa) campionaMM(dtUltimo);      // prima delle sovrimpressioni: si campiona solo l'immagine
     if (doppler && !pausa) campionaCW(dtUltimo);
-    disegnaMisure(); if (mmodo || doppler) lineaM();
+    disegnaMisure(); simpson.disegna(cx,aPx); if (mmodo || doppler) lineaM();
     /* scala di profondità: una tacca ogni decimo della profondità */
     const px = Math.max(11, Math.round(W / 58)), cmS = G.Tr.cm * S, profCm = P.prof / G.Tr.cm;
     cx.strokeStyle = 'rgba(255,255,255,.45)'; cx.lineWidth = 1; cx.beginPath();
@@ -995,14 +1266,23 @@ function avvia() {
     /* repere dello schermo */
     cx.beginPath(); cx.arc(ox + Math.sin(MEZZO) * 26 + 10, oy + 4, 4, 0, 7); cx.fillStyle = '#6fd3ff'; cx.fill();
     if (etichette) scritte(c, px);
-    if (colore) barraColore(px);
+    if (colore){
+      const b=root.EcoColor.box(colorSettings);cx.save();cx.strokeStyle='#78acb7';cx.lineWidth=1;cx.setLineDash([4,4]);
+      cx.strokeRect(b.x*W,b.y*H,b.w*W,b.h*H);
+      if(tela.classList.contains('eco-editing')){cx.fillStyle='#88e4d0';cx.fillRect((b.x+b.w)*W-5,(b.y+b.h)*H-5,10,10);}
+      cx.restore();barraColore(px);
+    }
     ecg(px);
+    if(consoleEco.ideal())pianoIdeale(c);
+    consoleEco.update(poseUI());
+    aggiornaVettori3D();
+    studio.disegna({P,G,c,fase,les:lesione,valvole:valvoleAttuali,lembi:superfici,
+      get parti() { return materiali.map(x=>x.campo.aggiorna(c)).concat(superfici.flat()); }});
   }
-  /* Parete = chiusura morfologica delle superfici tagliate: si dilatano di metà spessore (tratto spesso)
-     e si erodono della stessa misura. Lo spazio fra epicardio ed endocardio si riempie, le cavità restano nere.
-     Non dipende da come il modello d'origine chiude (o non chiude) le proprie superfici. */
-  const pm = document.createElement('canvas'), px2 = pm.getContext('2d', { willReadFrequently: true }); let buf = null, sil = null, per = null, sx = null;
-  /* erosione binaria con elemento quadrato di raggio R: distanza dal più vicino 0 lungo righe e colonne */
+  // Campi distinti per la materia, il sangue e la sagoma destinata al solo pericardio.
+  const pm = document.createElement('canvas'), px2 = pm.getContext('2d', {willReadFrequently:true});
+  const lumeNetto=document.createElement('canvas'),lumeCtx=lumeNetto.getContext('2d');
+  let buf=null, sangue=null, sil=null, per=null, epicardio=null, immagineLume=null;
   /* erosione binaria con elemento quasi circolare: trasformata di distanza chamfer 3-4 (due passate) */
   let dt = null;
   function erosione(b, w, h, R) {
@@ -1025,26 +1305,62 @@ function avvia() {
   }
   function dilatazione(b, w, h, R) { if (R <= 0) return; for (let i = 0; i < b.length; i++) b[i] = b[i] ? 0 : 1; erosione(b, w, h, R); for (let i = 0; i < b.length; i++) b[i] = b[i] ? 0 : 1; }
   function pareti(c) {
-    const k = 1 / 3, w = Math.ceil(W * k), h = Math.ceil(H * k);
+    const k=.5, w=masc.width, h=masc.height;
     if (pm.width !== w || pm.height !== h) { pm.width = w; pm.height = h; buf = null; }
-    /* la chiusura deve coprire lo spessore di parete anche in sistole, quando la parete si ispessisce:
-       altrimenti al centro del miocardio resta un falso «buco» */
-    const R = Math.max(1, Math.round(0.052 * G.L * S * k * (1 + 0.7 * Math.max(0, c))));
-    px2.setTransform(1, 0, 0, 1, 0, 0); px2.globalCompositeOperation = 'source-over'; px2.fillStyle = '#000'; px2.fillRect(0, 0, w, h);
-    px2.strokeStyle = '#fff'; px2.fillStyle = '#fff'; px2.lineWidth = 2 * R + 1; px2.lineJoin = 'round'; px2.lineCap = 'round';
-    for (const s of sezione) {
-      if (s.tipo === 'valv' || s.tipo === 'cor' || s.tipo === 'pap') continue;
-      px2.beginPath(); for (const cat of s.catene) traccia(px2, cat, c, k); px2.stroke();
+    const n=w*h, sk=S*k;
+    if (!buf || buf.length!==n) {
+      buf=new Uint8Array(n); sangue=new Uint8Array(n); sil=new Uint8Array(n);
+      per=new Uint8Array(n); epicardio=new Uint8Array(n);
+      lumeNetto.width=w;lumeNetto.height=h;immagineLume=lumeCtx.createImageData(w,h);
     }
-    let im = px2.getImageData(0, 0, w, h), D = im.data; const n = w * h;
-    if (!buf || buf.length !== n) { buf = new Uint8Array(n); sil = new Uint8Array(n); per = new Uint8Array(n); }
-    for (let i = 0; i < n; i++) buf[i] = D[i * 4] > 127 ? 1 : 0;
-    erosione(buf, w, h, R);
-    /* muscoli papillari a parte: riempiti dove la sezione è chiusa, senza la chiusura che li salderebbe alla parete */
-    px2.fillStyle = '#000'; px2.fillRect(0, 0, w, h); px2.fillStyle = '#fff'; px2.strokeStyle = '#fff'; px2.lineWidth = 1.5;
-    for (const s of sezione) if (s.tipo === 'pap') for (const cat of s.catene) { px2.beginPath(); traccia(px2, cat, c, k); if (cat.chiusa) px2.fill(); else px2.stroke(); }
-    im = px2.getImageData(0, 0, w, h); D = im.data;
-    for (let i = 0; i < n; i++) if (D[i * 4] > 127) buf[i] = 1;
+    buf.fill(0); sangue.fill(0);
+    const mondo=[0,0,0], cur=[0,0,0], f=[0,0,0];
+    function riferimento(x,y,out){
+      for(let j=0;j<3;j++)out[j]=mondo[j]=P.o[j]+(x+.5-ox*k)/sk*P.u[j]+(y+.5-oy*k)/sk*P.d[j];
+      if(!c && !G.q.dil)return;
+      for(let it=0;it<14;it++){
+        deforma(G,out,c,f);
+        const dx=mondo[0]-f[0],dy=mondo[1]-f[1],dz=mondo[2]-f[2];
+        out[0]+=dx;out[1]+=dy;out[2]+=dz;
+        if(dx*dx+dy*dy+dz*dz<1e-8)break;
+      }
+    }
+    const next=[0,0,0],halo=.3*G.L+((G.q.vers||0)/10+.22)*G.Tr.cm;
+    // Campiona anche oltre il settore visibile: il bordo del fascio non
+    // deve diventare una superficie pericardica nella dilatazione successiva.
+    for(let y=0;y<h;y++){
+      const d=(y+.5-oy*k)/sk;
+      if(d < -halo || d>P.prof+halo)continue;
+      const r=P.prof+halo;
+      const extent=Math.min(Math.max(0,d)*Math.tan(MEZZO)+2*halo,Math.sqrt(Math.max(0,r*r-d*d)))*sk;
+      const left=Math.max(0,Math.floor(ox*k-extent)-1),end=Math.min(w,Math.ceil(ox*k+extent)+1);
+      riferimento(left,y,cur);
+      for(let x=left;x<end;){
+        const step=Math.min(3,end-x);riferimento(x+step,y,next);
+        for(let j=0;j<step;j++){
+          const t=j/step,i=y*w+x+j,materiale=volumeEco.campiona(
+            cur[0]+t*(next[0]-cur[0]),cur[1]+t*(next[1]-cur[1]),cur[2]+t*(next[2]-cur[2]));
+          buf[i]=Number(materiale===root.EcoVolume.PARETE);
+          sangue[i]=Number(materiale===root.EcoVolume.SANGUE);
+        }
+        cur[0]=next[0];cur[1]=next[1];cur[2]=next[2];x+=step;
+      }
+    }
+    // L'aorta ha una sola superficie. Rendi la sola interfaccia nel suo piano.
+    px2.setTransform(1,0,0,1,0,0);px2.clearRect(0,0,w,h);
+    px2.strokeStyle='#fff';px2.fillStyle='#fff';px2.lineJoin='round';px2.lineCap='round';px2.lineWidth=1;
+    px2.beginPath();
+    for(const s of sezione)if(root.EcoVolume.superficieAortica(s.nome))
+      for(const ch of s.catene)traccia(px2,ch,c,k);
+    px2.stroke();
+    for(const s of sezione)if(s.tipo==='pap'){
+      px2.beginPath();for(const ch of s.catene)if(ch.chiusa)traccia(px2,ch,c,k);
+      px2.fill('evenodd');
+      px2.beginPath();for(const ch of s.catene)if(!ch.chiusa)traccia(px2,ch,c,k);
+      px2.stroke();
+    }
+    const im=px2.getImageData(0,0,w,h),D=im.data;
+    for(let i=0;i<n;i++)if(D[i*4+3]>100)buf[i]=1;
     const cmK = G.Tr.cm * S * k, Q = G.q;
     if (Q.ipert > 0) {
       // L'ispessimento concentrico si applica alle interfacce del solo VS.
@@ -1058,81 +1374,59 @@ function avvia() {
       }
     }
     /* sagoma del cuore (chiusura ampia: riempie le cavità), poi pericardio a distanza «versamento» */
-    sil.set(buf); const Rb = Math.round(0.3 * G.L * S * k); dilatazione(sil, w, h, Rb); erosione(sil, w, h, Rb);
+    for(let i=0;i<n;i++){
+      if(buf[i])sangue[i]=0;
+      sil[i]=buf[i] || sangue[i];
+    }
+    const Rb=Math.round(.3*G.L*sk);
+    dilatazione(sil,w,h,Rb);erosione(sil,w,h,Rb);epicardio.set(sil);
     const e = Math.round((Q.vers || 0) / 10 * cmK), t = Math.max(1, Math.round(0.22 * cmK));
     per.set(sil); dilatazione(per, w, h, e + t); if (e > 0) dilatazione(sil, w, h, e);
+    // La riflessione pericardica segue la superficie delle camere. Estenderla
+    // alla cava o ai rami dell’arco produce un secondo contorno vasale spurio.
+    px2.fillStyle='#000';px2.fillRect(0,0,w,h);
+    px2.strokeStyle='#fff';px2.lineWidth=2*(e+t+2);px2.beginPath();
+    for(const part of sezione)if(part.tipo==='mio' || part.tipo==='atrio')
+      for(const chain of part.catene)traccia(px2,chain,c,k);
+    px2.stroke();
+    const bordoCardiaco=px2.getImageData(0,0,w,h).data;
     /* livelli d'eco: bordo del miocardio più brillante (interfaccia sangue-tessuto), miocardio, pericardio,
        tessuti attorno al cuore a bassa intensità; sangue e versamento neri */
     for (let i = 0; i < n; i++) {
       let v;
-      if (buf[i]) v = (buf[i - 1] === 0 || buf[i + 1] === 0 || buf[i - w] === 0 || buf[i + w] === 0) ? 170 : 128;
-      else v = per[i] && !sil[i] ? 205 : sil[i] ? 0 : 40;
-      D[i * 4] = D[i * 4 + 1] = D[i * 4 + 2] = v; D[i * 4 + 3] = 255;
+      if (buf[i]) {
+        // Non considerare il pixel finale di una riga adiacente al primo della successiva.
+        // Ai margini del canvas i vicini fuori immagine sono tessuto non campionato, non un foro.
+        const x = i % w, y = (i / w) | 0;
+        const bordo = (x > 0 && !buf[i - 1]) || (x + 1 < w && !buf[i + 1]) ||
+          (y > 0 && !buf[i - w]) || (y + 1 < h && !buf[i + w]);
+        v = bordo ? 170 : 128;
+      }
+      else v = !sangue[i] && per[i] && !sil[i] && bordoCardiaco[i*4]>60 ? 205 : 0;
+      const versamento=e>0 && sil[i] && !epicardio[i] && bordoCardiaco[i*4]>60;
+      D[i*4]=D[i*4+1]=D[i*4+2]=v;
+      D[i*4+3]=buf[i] || sangue[i] || v || versamento ? 255 : 0;
+      immagineLume.data[i*4+3]=sangue[i]?255:0;
+
     }
-    px2.putImageData(im, 0, 0);
+    px2.putImageData(im, 0, 0); lumeCtx.putImageData(immagineLume,0,0);
   }
-  /* coordinate di schermo (scala k) di un punto 3D, dopo la deformazione del ciclo */
-  const sp = [0, 0, 0];
-  function schermo(p, c, k) { deforma(G, p, c, sp); const w = sub(sp, P.o); return [(dot(w, P.u) * S + ox) * k, (dot(w, P.d) * S + oy) * k, dot(w, P.n)]; }
-  function curva(g, a, q, b) { g.moveTo(a[0], a[1]); g.quadraticCurveTo(q[0], q[1], b[0], b[1]); }
-  function disegnaValvole(c, k) {
-    mx.strokeStyle = 'rgb(242,242,242)'; mx.lineCap = 'round';
-    for (const v of V) {
-      /* valvulopatia: la stenosi apre meno e ispessisce i lembi; nel rigurgito i lembi non combaciano del tutto */
-      const les = lesione && lesione.valv === v.nome ? lesione : null; let o = apertura(v.tipo, fase);
-      if (les && les.tipo === 'stenosi') o *= les.g.ap; if (les && les.tipo === 'insufficienza') o = Math.max(o, les.g.gap || 0);
-      const spess = les && les.tipo === 'stenosi' ? 1 + 0.6 * les.g.sp : 1, n = v.n, cn = dot(P.n, n);
-      /* 1. il piano taglia l'anello: due cerniere da cui partono i lembi (assi lunghi) */
-      const e1 = norm(orto(Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], n)), e2 = cross(n, e1);
-      const A = v.r * dot(e1, P.n), B = v.r * dot(e2, P.n), rhs = -dot(sub(v.c, P.o), P.n), R = Math.hypot(A, B);
-      if (R > 1e-6 && Math.abs(rhs) < R && Math.abs(cn) < 0.8) {
-        const phi = Math.atan2(B, A), dth = Math.acos(rhs / R), coapt = add(v.c, mul(n, (v.tipo === 'av' ? 0.3 : 0.12) * v.r));
-        const cerniere = [phi + dth, phi - dth].map(t => add(v.c, add(mul(e1, v.r * Math.cos(t)), mul(e2, v.r * Math.sin(t)))));
-        /* il lembo più vicino all'aorta (anteriore) è il più lungo */
-        const vic = v.avanti ? cerniere.map(h => len(sub(h, v.avanti))) : [0, 1];
-        cerniere.forEach((h, i) => {
-          const lung = v.tipo === 'sl' ? 0.95 * v.r : (vic[i] < vic[1 - i] ? 1.25 : 0.8) * v.r;
-          const fuori = norm(sub(h, v.c)), aperto = add(h, add(mul(n, lung * 0.97), mul(fuori, v.tipo === 'sl' ? -0.12 * v.r : 0.1 * lung)));
-          const chiuso = add(coapt, mul(fuori, 0.03 * v.r)), punta = add(mul(chiuso, 1 - o), mul(aperto, o)), ctrl = add(mul(add(h, punta), 0.5), mul(n, (1 - o) * 0.18 * v.r));
-          const a = schermo(h, c, k), q = schermo(ctrl, c, k), b = schermo(punta, c, k);
-          mx.lineWidth = (v.nome === 'mitrale' ? 1.5 : 1.2) * spess; mx.beginPath(); curva(mx, a, q, b); mx.stroke();
-        });
-        continue;
-      }
-      /* 2. piano quasi parallelo all'anello (assi corti): bocca di pesce o «Y» delle semilunari */
-      /* dove l'asse della valvola (centro + t·normale) incontra il piano */
-      if (Math.abs(cn) < 0.55) continue;
-      const dist = dot(sub(P.o, v.c), P.n) / cn;
-      if (dist < -0.35 * v.r || dist > (v.tipo === 'av' ? 0.9 : 0.45) * v.r) continue;
-      const cc = add(v.c, mul(n, dist)), f1 = norm(orto(e1, P.n)), f2 = norm(cross(P.n, f1));
-      const sul = (a, b, rr) => add(cc, add(mul(f1, rr * Math.cos(a)), mul(f2, rr * Math.sin(a))));
-      if (v.tipo === 'sl') {
-        mx.lineWidth = 1.4; mx.beginPath(); for (let i = 0; i <= 32; i++) { const p = schermo(sul(i / 32 * 2 * Math.PI, 0, v.r * 1.08), c, k); if (i) mx.lineTo(p[0], p[1]); else mx.moveTo(p[0], p[1]); } mx.stroke();
-        const ang = v.cus.map(q => { const w = sub(q, cc); return Math.atan2(dot(w, f2), dot(w, f1)); }).sort((a, b) => a - b);
-        const com = ang.map((a, i) => { const b = i + 1 < ang.length ? ang[i + 1] : ang[0] + 2 * Math.PI; return (a + b) / 2; });
-        const centro3 = schermo(cc, c, k);
-        mx.lineWidth = 1.3 * spess;
-        for (let i = 0; i < com.length; i++) {
-          const a = com[i], b = com[(i + 1) % com.length] + (i + 1 === com.length ? 2 * Math.PI : 0), m = (a + b) / 2;
-          const pa = schermo(sul(a, 0, v.r), c, k), pb = schermo(sul(b, 0, v.r), c, k), mid = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2];
-          const chiuso = [2 * centro3[0] - mid[0], 2 * centro3[1] - mid[1]], apertoP = schermo(sul(m, 0, v.r * 1.05), c, k), q = [chiuso[0] * (1 - o) + apertoP[0] * o, chiuso[1] * (1 - o) + apertoP[1] * o];
-          mx.beginPath(); curva(mx, pa, q, pb); mx.stroke();
-        }
-      } else {
-        const asse = v.avanti ? norm(orto(sub(v.avanti, cc), P.n)) : f1, trasv = norm(cross(P.n, asse)), prof = 1 - Math.max(0, dist) / (1.1 * v.r);
-        const ry = v.r * (0.04 + 0.62 * o * prof), rx = v.r * 0.88;
-        mx.lineWidth = 1.5 * spess;
-        [1, -1].forEach(sg => { mx.beginPath(); for (let i = 0; i <= 24; i++) { const t = Math.PI * i / 24, p = schermo(add(cc, add(mul(trasv, rx * Math.cos(t)), mul(asse, sg * ry * Math.sin(t)))), c, k); if (i) mx.lineTo(p[0], p[1]); else mx.moveTo(p[0], p[1]); } mx.stroke(); });
-      }
+  function disegnaValvole(c,k) {
+    mx.strokeStyle='rgb(242,242,242)'; mx.lineCap='round';
+    for (const {catene,spessore} of tagliValvole) {
+      mx.lineWidth=1.4*spessore; mx.beginPath();
+      for (const cat of catene) traccia(mx,cat,c,k);
+      mx.stroke();
     }
-    mx.lineCap = 'butt';
+    mx.lineCap='butt';
   }
   function scritte(c, px) {
     cx.font = '700 ' + Math.round(px * 1.05) + 'px system-ui,-apple-system,sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
     for (const [t, u, d] of posEt) {
-      const centro = add(P.o, add(mul(P.u, u), mul(P.d, d)));
-      const [x, y] = schermo(centro, c, 1), a = (x - ox) / S, b = (y - oy) / S;
-      if (b < 0.05 * P.prof || b > 0.97 * P.prof || Math.abs(Math.atan2(a, b)) > MEZZO * 0.94) continue;
+      const x=ox+u*S, y=oy+d*S;
+      const mx=Math.floor(x*pm.width/W),my=Math.floor(y*pm.height/H),pixel=my*pm.width+mx;
+      if(mx<0||my<0||mx>=pm.width||my>=pm.height||!sangue[pixel])continue;
+      if (!sezioni.visibile(u,d,P,MEZZO,coste && ombre)) continue;
       cx.lineWidth = 3; cx.strokeStyle = 'rgba(0,0,0,.8)'; cx.strokeText(t, x, y); cx.fillStyle = '#ffd95e'; cx.fillText(t, x, y);
     }
   }
@@ -1158,19 +1452,49 @@ function avvia() {
     r3.outputEncoding = T.sRGBEncoding;
     gltf.scene.traverse(o => {
       if (!o.isMesh) return;
+      const mesh=M.find(m=>m.nome===(o.userData.sourceName || o.name.replace(/_/g,' ')));
+      if (mesh && mesh.tipo==='valv') { o.visible=false; return; }
+      if (mesh) {
+        mesh.oggetto=o;
+        // L'esportatore salva le coordinate registrate senza trasformazioni nodali.
+        const g=new T.BufferGeometry();
+        mesh.attributo3d=new T.BufferAttribute(new Float32Array(mesh.pos),3).setUsage(T.DynamicDrawUsage);
+        g.setAttribute('position',mesh.attributo3d); g.setIndex(new T.BufferAttribute(mesh.tri,1));
+        o.geometry=g; o.frustumCulled=false;
+      }
       o.geometry.computeVertexNormals();
       o.material = new T.MeshLambertMaterial({ color: root.ISO_ECO_ANATOMIA.colore(o.userData.sourceName || o.name, o.userData.layer), side: T.DoubleSide });
       o.material.color.convertSRGBToLinear();
     });
     scena.add(gltf.scene); scena.add(corpo());
+    const materialeLembi=new T.MeshBasicMaterial({color:0xe6c2a4,side:T.DoubleSide});
+    for (const leaves of superfici) for (const leaf of leaves) {
+      const geometry=new T.BufferGeometry();
+      leaf.attributo3d=new T.BufferAttribute(leaf.pos,3).setUsage(T.DynamicDrawUsage);
+      geometry.setAttribute('position',leaf.attributo3d); geometry.setIndex(new T.BufferAttribute(leaf.tri,1));
+      const surface=new T.Mesh(geometry,materialeLembi); surface.frustumCulled=false; scena.add(surface);
+    }
     ventaglio = new T.Mesh(new T.BufferGeometry(), new T.MeshBasicMaterial({ color: 0x6fd3ff, transparent: true, opacity: 0.38, side: T.DoubleSide, depthWrite: false }));
     scena.add(ventaglio);
     sonda3 = sonda(G.Tr.cm, false); scena.add(sonda3); sondaG = sonda(G.Tr.cm, true); sondaG.traverse(o => { o.renderOrder = 20; }); scena.add(sondaG);
     bersaglio = new T.Vector3().fromArray(add(G.Tr.hc, [-1 * G.Tr.cm, 0, 0])); raggio = 84 * G.Tr.cm;
     inquadra();
     /* maniglie: la presa scivola sulla cute, l'anello ruota, la coda inclina; fuori dalla sonda si gira la vista */
-    const rc = new T.Raycaster(), ndc = new T.Vector2(), punti = new Map(); let modo = null, ult = null, dist0 = 0, r0 = 0, presaAng = null;
-    const raggioDa = e => { const b = c.getBoundingClientRect(); ndc.set((e.clientX - b.left) / b.width * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1); rc.setFromCamera(ndc, cam); return rc.ray; };
+    const rc = new T.Raycaster(), ndc = new T.Vector2(), punti = new Map(); let modo = null, ult = null, dist0 = 0, r0 = 0, presaAng = null, scarto = [0,0], inizioCute = null, posaIniziale=null;
+    const raggioDa = (e, offset = [0,0]) => { const b = c.getBoundingClientRect(); ndc.set((e.clientX + offset[0] - b.left) / b.width * 2 - 1, -((e.clientY + offset[1] - b.top) / b.height) * 2 + 1); rc.setFromCamera(ndc, cam); return rc.ray; };
+    // Al margine del profilo la semiretta può mancare il torace. Continua
+    // sul piano tangente del contatto iniziale, poi riproietta sulla cute.
+    function cutePuntata(ray,base){
+      const ro=ray.origin.toArray(),rd=ray.direction.toArray();
+      const hit=suPelle(G.Tr,ro,rd);
+      if(hit)return hit;
+      const T=G.Tr,n=normalePelle(T,base),den=dot(n,rd);
+      if(Math.abs(den)<.08)return null;
+      const dist=dot(n,sub(base,ro))/den;
+      if(dist<0)return null;
+      const near=add(ro,mul(rd,dist)),angle=Math.atan2((near[0]-T.x0)/T.a,(near[2]-T.zc)/T.b);
+      return [T.x0+T.a*Math.sin(angle),Math.max(T.basso,Math.min(T.giugulo+2*T.cm,near[1])),T.zc+T.b*Math.cos(angle)];
+    }
     const colpisci = e => {
       raggioDa(e); const h = rc.intersectObject(sonda3, true)[0];
       if (h) { let o = h.object; while (o && !o.name) o = o.parent; return o && o.name ? o.name : 'presa'; }
@@ -1178,10 +1502,17 @@ function avvia() {
       return Math.hypot(e.clientX - sx, e.clientY - sy) < 46 ? 'presa' : 'orbita';      // tocco vicino alla sonda: la si afferra
     };
     c.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      if(G && sporcoP){aggiorna();sporcoP=false;revision++;}
       c.setPointerCapture(e.pointerId); punti.set(e.pointerId, [e.clientX, e.clientY]);
-      if (punti.size === 2) { const [a, b] = [...punti.values()]; dist0 = Math.hypot(a[0] - b[0], a[1] - b[1]); r0 = raggio; modo = 'zoom'; return; }
+      if (punti.size >= 2) { const [a, b] = [...punti.values()]; dist0 = Math.hypot(a[0] - b[0], a[1] - b[1]); r0 = raggio; modo = 'zoom'; return; }
       const scelta = $('#ecoManovra').value;
       modo = G && P ? (scelta === 'auto' ? colpisci(e) : scelta) : 'orbita';
+      if (modo==='presa') {
+        const b=c.getBoundingClientRect(), tip=new T.Vector3().fromArray(P.o).project(cam);
+        scarto=[b.left+(1+tip.x)*b.width/2-e.clientX,b.top+(1-tip.y)*b.height/2-e.clientY];
+        const r=raggioDa(e,scarto); posaIniziale=posa; inizioCute=cutePuntata(r,posaIniziale.o);
+      }
       presaAng = iniziaAngoli(e.clientX, e.clientY); ult = [e.clientX, e.clientY]; c.classList.toggle('presa', modo !== 'orbita');
     });
     c.addEventListener('pointermove', e => {
@@ -1189,11 +1520,27 @@ function avvia() {
       if (modo === 'zoom' && punti.size === 2) { const [a, b] = [...punti.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); raggio = Math.max(25 * G.Tr.cm, Math.min(110 * G.Tr.cm, r0 * dist0 / Math.max(10, d))); sporco3d = true; return; }
       if (!ult) return; const dx = e.clientX - ult[0], dy = e.clientY - ult[1]; ult = [e.clientX, e.clientY];
       if (modo === 'orbita') { az -= dx * 0.01; el = Math.max(-1.3, Math.min(1.3, el + dy * 0.01)); sporco3d = true; }
-      else if (modo === 'presa') { const ry = raggioDa(e), p = suPelle(G.Tr, ry.origin.toArray(), ry.direction.toArray()); if (p) { posa = scivola(G.Tr, posa, p); mosso = true; sporcoP = true; } }
+      else if (modo === 'presa' && (dx || dy)) { const ry = raggioDa(e,scarto), p = cutePuntata(ry,posaIniziale.o); if (p && inizioCute) { posa = scivola(G.Tr,posaIniziale,contattoRelativo(G.Tr,posaIniziale.o,inizioCute,p)); mosso = true; sporcoP = true; } }
       else if (presaAng && ['anello', 'coda', 'fan', 'rock'].includes(modo)) trascinaAngoli(modo, presaAng, e.clientX, e.clientY);
     });
-    const su = e => { punti.delete(e.pointerId); if (!punti.size) { modo = null; ult = null; c.classList.remove('presa'); } };
-    c.addEventListener('pointerup', su); c.addEventListener('pointercancel', su); c.addEventListener('lostpointercapture', su);
+    const su = e => {
+      if (!punti.delete(e.pointerId)) return;
+      if (modo==='zoom' && punti.size===1) { modo='orbita'; ult=[...punti.values()][0]; }
+      if (!punti.size) { modo=null; ult=null; }
+      c.classList.toggle('presa', !!punti.size && modo!=='orbita');
+    };
+    c.addEventListener('pointerup', su); c.addEventListener('pointercancel', su);
+    c.addEventListener('lostpointercapture', e => {
+      if(!punti.has(e.pointerId))return;
+      // Chrome può consegnare la perdita della presa precedente dopo il nuovo
+      // pointerdown. Il pulsante ancora premuto mantiene la manovra in corso.
+      if(e.buttons && c.isConnected){
+        try{c.setPointerCapture(e.pointerId);}catch{}
+      }else su(e);
+    });
+    root.addEventListener('pointerup',su);
+    root.addEventListener('pointercancel',su);
+    root.addEventListener('blur',()=>{punti.clear();modo=null;ult=null;c.classList.remove('presa');});
     c.addEventListener('wheel', e => { e.preventDefault(); raggio = Math.max(25 * G.Tr.cm, Math.min(110 * G.Tr.cm, raggio * (1 + e.deltaY * 0.001))); sporco3d = true; }, { passive: false });
     posaVentaglio();
   }
@@ -1202,20 +1549,20 @@ function avvia() {
     const y = mul(Q.d, -1), z = cross(Q.u, y), m = new T.Matrix4().makeBasis(new T.Vector3().fromArray(Q.u), new T.Vector3().fromArray(y), new T.Vector3().fromArray(z)); obj.quaternion.setFromRotationMatrix(m);
   }
   function posaVentaglio() {
-    const v = [P.o[0], P.o[1], P.o[2]], n = 24, R = P.prof * 0.92;
+    const v = [P.o[0], P.o[1], P.o[2]], n = 24, R = P.prof;
     for (let i = 0; i <= n; i++) { const a = -MEZZO + 2 * MEZZO * i / n, p = add(P.o, add(mul(P.d, Math.cos(a) * R), mul(P.u, Math.sin(a) * R))); v.push(p[0], p[1], p[2]); }
     const idx = []; for (let i = 1; i <= n; i++) idx.push(0, i, i + 1);
     const g = ventaglio.geometry; g.setAttribute('position', new T.Float32BufferAttribute(v, 3)); g.setIndex(idx); g.computeBoundingSphere();
     posa3(sonda3, P); if (sondaG && bersP) posa3(sondaG, bersP);
-    if (bersaglio && !r3.domElement.classList.contains('presa')) bersaglio.fromArray(add(mul(G.Tr.hc, 0.62), mul(P.o, 0.38)));     // la vista segue la sonda senza perdere il cuore
+
   }
   /* Torace anatomico di Z-Anatomy (CC BY-SA 4.0), estratto dalla stessa scena del cuore con la stessa
      trasformazione: coste, cartilagini, sterno, vertebre, clavicole e scapole sono nella posizione reale. */
   const STRATI = {
-    osso: { color: 0xeadfc8, opacity: 0.92, ordine: 1 }, vertebra: { color: 0xe2d6bd, opacity: 0.92, ordine: 1 },
-    cartilagine: { color: 0xc9dde4, opacity: 0.75, ordine: 1 }, fegato: { color: 0x9b4b40, opacity: 0.55, ordine: 2 },
+    osso: { color: 0xeadfc8, opacity: 0.48, ordine: 1 }, vertebra: { color: 0xe2d6bd, opacity: 0.48, ordine: 1 },
+    cartilagine: { color: 0xc9dde4, opacity: 0.35, ordine: 1 }, fegato: { color: 0x9b4b40, opacity: 0.55, ordine: 2 },
     diaframma: { color: 0xb0645a, opacity: 0.18, ordine: 3 }, polmone: { color: 0xf2b3b8, opacity: 0.14, ordine: 4 },
-    pelle: { color: 0xb88a70, opacity: 0.26, ordine: 6 }
+    pelle: { color: 0xb88a70, opacity: 0.12, ordine: 6 }
   };
   const gruppi = {}, visibili = { scheletro: true, pelle: true, polmone: false, fegato: true, diaframma: false };
   function corpo() {
@@ -1225,7 +1572,7 @@ function avvia() {
         if (!o.isMesh) return; const k = (o.userData && o.userData.layer) || 'osso', st = STRATI[k] || STRATI.osso;
         o.geometry.computeVertexNormals();
         const scheletro = ['osso','vertebra','cartilagine'].includes(k);
-        o.material = new T.MeshLambertMaterial({ color: st.color, transparent: !scheletro, opacity: scheletro ? 1 : st.opacity, depthWrite: scheletro, side: T.DoubleSide });
+        o.material = new T.MeshLambertMaterial({ color: st.color, transparent: true, opacity: st.opacity, depthWrite: false, side: scheletro ? T.FrontSide : T.DoubleSide });
         o.material.color.convertSRGBToLinear();
         if (scheletro) o.visible = visibili.scheletro;
         o.renderOrder = st.ordine; (gruppi[k] = gruppi[k] || []).push(o); if (k in visibili) o.visible = visibili[k];
@@ -1237,7 +1584,7 @@ function avvia() {
           else { scheletroM.push(mesh); if (k !== 'vertebra') ossaM.push(mesh); }
         }
       });
-      vista.dataset.torace = '1'; profonditaAuto = null; g.add(gltf.scene); sporco3d = true; if (G) { G._fin = {}; bersP = null; if (!mosso) posa = null; aggiorna(); } else calcolaOmbre();   // con lo scheletro la sonda cerca lo spazio intercostale
+      vista.dataset.torace = '1'; revision++; profonditaAuto = null; g.add(gltf.scene); sporco3d = true; if (G) { G._fin = {}; bersP = null; if (!mosso) posa = null; aggiorna(); } else calcolaOmbre();   // con lo scheletro la sonda cerca lo spazio intercostale
     }, undefined, () => {});
     return g;
   }
@@ -1261,7 +1608,32 @@ function avvia() {
     }
     return g;
   }
-  function inquadra() { const v = idVista; az = v[0] === 'a' ? 0.85 : v === 'sub' ? 0.1 : 0.25; el = v === 'sub' ? -0.05 : 0.22; sporco3d = true; }
+  function inquadra() { if(bersaglio && G && P)bersaglio.fromArray(add(mul(G.Tr.hc,.62),mul(P.o,.38)));const v = idVista; az = v[0] === 'a' ? 0.85 : v === 'sub' ? 0.1 : 0.25; el = v === 'sub' ? -0.05 : 0.22; sporco3d = true; }
+  let mappa2d=null, canvasMappa=null;
+  function attivaDisegno2d(c) {
+    return root.ISO_ECO_2D ? root.ISO_ECO_2D.crea(c, () => ({ G, P, M, ossa: visibili.scheletro ? scheletroM : [], bersP, fantasma, focus: names[consoleEco.highlight()], modo: $('#ecoManovra').value }), p => { posa = scivola(G.Tr, posa, p); mosso = true; sporcoP = sporco3d = true; }, iniziaAngoli, trascinaAngoli, contattoRelativo) : null;
+  }
+  function aggiornaComandiMappa() {
+    const b=$('#ecoMappa');
+    b.disabled=!r3 || !root.ISO_ECO_2D;b.textContent=local2d?'Localizzatore 2D':'Localizzatore 3D';
+    b.setAttribute('aria-pressed',String(!!local2d));
+    for(const x of vista.querySelectorAll('#ecoStrati [data-s]'))
+      x.disabled=!!local2d && !['fantasma','scheletro'].includes(x.dataset.s);
+    suggerimentoManovra();
+  }
+  $('#ecoMappa').addEventListener('click',()=>{
+    if(!r3 || !root.ISO_ECO_2D)return;
+    const webgl=r3.domElement;
+    if(local2d){
+      canvasMappa.id='ecoMappaInattiva';canvasMappa.hidden=true;
+      webgl.id='eco3d';webgl.hidden=false;local2d=null;
+    }else{
+      webgl.id='ecoWebglInattivo';webgl.hidden=true;
+      if(!canvasMappa){canvasMappa=document.createElement('canvas');webgl.after(canvasMappa);mappa2d=attivaDisegno2d(canvasMappa);}
+      canvasMappa.id='eco3d';canvasMappa.hidden=false;local2d=mappa2d;
+    }
+    sporco3d=true;aggiornaComandiMappa();rendi3d();
+  });
   function rendi3d() {
     if (local2d) { local2d.disegna(); sporco3d = false; return; }
     if (!r3) return; const c = r3.domElement, b = c.parentElement.getBoundingClientRect(), w = Math.max(120, Math.round(b.width)), h = Math.max(120, Math.round(b.height));
@@ -1271,11 +1643,21 @@ function avvia() {
   }
 
   /* ----- ciclo ----- */
+  let revision=0,renderedRevision=-1,lastRenderPhase=NaN,lastRenderW=0,lastRenderH=0;
+  for(const event of ['click','input','change','toggle','pointerdown','pointerup'])
+    vista.addEventListener(event,()=>{revision++;},true);
   function ciclo(ora) {
     raf = 0; if (!attiva) return;
     const dt = Math.min(0.1, (ora - ultimo) / 1000 || 0); ultimo = ora;
-    if (!pausa) { fase = (fase + dt * fc / 60) % 1; quadro++; }
-    dtUltimo = dt; misura(); if (G) { if (sporcoP) { sporcoP = false; aggiorna(); } disegna(); if (sporco3d) rendi3d(); }
+    if (!pausa) { fase = (fase + dt * fc / 60) % 1; }
+    dtUltimo=dt;misura();
+    if(G){
+      if(sporcoP){sporcoP=false;aggiorna();revision++;}
+      if(!pausa || fase!==lastRenderPhase || revision!==renderedRevision || W!==lastRenderW || H!==lastRenderH){
+        disegna();lastRenderPhase=fase;renderedRevision=revision;lastRenderW=W;lastRenderH=H;
+      }
+      if(sporco3d)rendi3d();
+    }
     raf = requestAnimationFrame(ciclo);
   }
   function mostra(on) {
@@ -1313,19 +1695,32 @@ function avvia() {
   }
   tela.addEventListener('pointerdown', ev => {
     if (!G || !P) return;
+    if(simpson.attivo()) {
+      const c=aCm(ev);
+      if(c[1]>0 && Math.abs(Math.atan2(c[0],c[1]))<MEZZO && Math.hypot(...c)*G.Tr.cm<=P.prof)simpson.punto(c);
+      return;
+    }
     if (calibro) {
       const c = aCm(ev), u = misure[misure.length - 1];
       if (u && !u[1]) u[1] = c; else { if (misure.length >= 2) misure = []; misure.push([c, null]); }
       aiuto(); return;
     }
-    if (mmodo || doppler) { const c = aCm(ev); if (c[1] > 0) { mmAng = Math.max(-MEZZO, Math.min(MEZZO, Math.atan2(c[0], c[1]))); azzeraMM(); cwT = 0; } }
+    if (mmodo || doppler) { const c = aCm(ev); if (c[1] > 0 && Math.abs(Math.atan2(c[0],c[1]))<=MEZZO && Math.hypot(...c)<=P.prof/G.Tr.cm) { if(pw)impostaGate(Math.hypot(...c)); mmAng = Math.max(-MEZZO, Math.min(MEZZO, Math.atan2(c[0], c[1]))); azzeraMM(); cwT = 0; } }
   });
   /* ---- M-mode: la linea scelta campionata a ogni fotogramma e fatta scorrere nel tempo ---- */
   const mm = $('#ecoMM'), mmx = mm.getContext('2d'), col = document.createElement('canvas'), colx = col.getContext('2d');
   function azzeraMM() { mmx.fillStyle = '#000'; mmx.fillRect(0, 0, mm.width, mm.height); }
   function lineaM() {
     const R = P.prof * S, x1 = ox + Math.sin(mmAng) * R, y1 = oy + Math.cos(mmAng) * R;
-    cx.save(); cx.strokeStyle = 'rgba(120,220,255,.85)'; cx.setLineDash([3, 5]); cx.lineWidth = 1.2; cx.beginPath(); cx.moveTo(ox, oy); cx.lineTo(x1, y1); cx.stroke(); cx.restore();
+    cx.save(); cx.strokeStyle = 'rgba(120,220,255,.85)'; cx.setLineDash([3, 5]); cx.lineWidth = 1.2; cx.beginPath(); cx.moveTo(ox, oy); cx.lineTo(x1, y1); cx.stroke();
+    if(pw && gate*G.Tr.cm<=P.prof) {
+      cx.setLineDash([]); cx.lineWidth=2;
+      for(const z of [gate-.15,gate+.15]) {
+        const x=ox+Math.sin(mmAng)*z*G.Tr.cm*S, y=oy+Math.cos(mmAng)*z*G.Tr.cm*S;
+        cx.beginPath();cx.moveTo(x-5*Math.cos(mmAng),y+5*Math.sin(mmAng));cx.lineTo(x+5*Math.cos(mmAng),y-5*Math.sin(mmAng));cx.stroke();
+      }
+    }
+    cx.restore();
   }
   function campionaMM(dt) {
     const r = mm.getBoundingClientRect(), dpr = Math.min(root.devicePixelRatio || 1, 1.5), w = Math.max(60, Math.round(r.width * dpr)), h = Math.max(40, Math.round(r.height * dpr));
@@ -1340,75 +1735,152 @@ function avvia() {
     if ((mmT += dt) > 0.5) { mmT = 0; mmx.fillStyle = 'rgba(255,255,255,.35)'; for (let i = 1; i * G.Tr.cm * S * k < h; i++) if (i % 5 === 0) mmx.fillRect(w - 3, i * G.Tr.cm * S * k, 3, 1); }
   }
   let mmAcc = 0, mmT = 0, dtUltimo = 0;
-  /* ---- color Doppler: flussi normali e getti patologici come forme nel piano; rosso verso la sonda, blu in
-     allontanamento, mosaico dove la velocità supera il limite di Nyquist (turbolenza, aliasing) ---- */
-  const NYQ = 0.65;
-  let mosaico = null;
-  function motivoMosaico() {
-    const c = document.createElement('canvas'); c.width = c.height = 48; const g = c.getContext('2d'), pal = ['#ffe14d', '#3cf2ff', '#28d05a', '#ff3b2f', '#2f6bff', '#ffffff', '#ff9b2f'];
-    for (let y = 0; y < 48; y += 2) for (let x = 0; x < 48; x += 3) { g.fillStyle = pal[Math.floor(casuale(x, y, 7) * pal.length)]; g.fillRect(x, y, 3, 2); }
-    return cx.createPattern(c, 'repeat');
-  }
+  /* Campi di flusso in coordinate anatomiche e campionamento sul piano corrente. */
+  const colorSettings={...root.EcoColor.defaults}, colorRenderer=root.EcoColor.crea();
+  const colorMask=document.createElement('canvas'), maskCtx=colorMask.getContext('2d',{willReadFrequently:true});
+  let lastColorLayer=null, vectorGroup=null, idealCache=null;
   function sc3(p) { const w = sub(p, P.o); return [dot(w, P.u) * S + ox, dot(w, P.d) * S + oy]; }
-  /* direzione del flusso anterogrado: il riempimento va dall'anello atrioventricolare verso la punta, l'eiezione
-     dalla punta verso la valvola aortica (le linee di flusso del ventricolo sinistro convergono sull'efflusso) */
-  function flusso(v) { const A = assi(G); return v.tipo === 'sl' ? norm(add(mul(norm(sub(v.c, A.apE)), 0.7), mul(v.n, 0.3))) : norm(add(mul(norm(sub(A.apE, v.c)), 0.75), mul(v.n, 0.25))); }
-  function getti() {
-    const out = [], cm = G.Tr.cm, vv = nm => V.find(v => v.nome === nm);
-    for (const nm of ['mitrale', 'tricuspide', 'aortica']) {
-      const v = vv(nm); if (!v) continue; const c = velocita(nm, lesione, fase).find(x => x.dir === 1); if (!c) continue;
-      const st = lesione && lesione.valv === nm && lesione.tipo === 'stenosi', fd = flusso(v);
-      if (st) out.push({ o: v.c, d: fd, L: 4.5 * cm, w0: Math.max(0.25 * cm, 2 * lesione.g.ap * v.r * 0.5), w1: 1.6 * cm, v: c.v, pisa: 0.5 * cm });
-      else if (nm === 'aortica') out.push({ o: sub(v.c, mul(fd, 2.0 * cm)), d: fd, L: 4.4 * cm, w0: 1.2 * cm, w1: 1.5 * cm, v: c.v });
-      else out.push({ o: v.c, d: fd, L: (nm === 'mitrale' ? 4.6 : 3.8) * cm * Math.min(1, 0.35 + c.v / 0.8), w0: 1.1 * v.r, w1: 0.8 * v.r, v: c.v });
+  const flusso=v=>direzioneFlusso(G,v);
+  const getti=()=>gettiValvolari(G,valvoleAttuali,lesione,fase,contrazione(fase)*contr);
+  function disegnaColore(c) {
+    if(colorMask.width!==pm.width || colorMask.height!==pm.height){colorMask.width=pm.width;colorMask.height=pm.height;}
+    const w=pm.width,h=pm.height;
+    maskCtx.clearRect(0,0,w,h);maskCtx.strokeStyle='#fff';maskCtx.lineCap='round';
+    for(const v of tagliValvole){
+      maskCtx.lineWidth=1.4*v.spessore;maskCtx.beginPath();
+      for(const ch of v.catene)traccia(maskCtx,ch,c,.5);maskCtx.stroke();
     }
-    if (lesione && lesione.tipo === 'insufficienza') {
-      const v = vv(lesione.valv), c = v && velocita(lesione.valv, lesione, fase).find(x => x.dir === -1);
-      if (c) { const e = Math.min(1, c.v / (lesione.valv === 'mitrale' ? 4 : lesione.valv === 'aortica' ? 3.5 : 2.2)), g = lesione.g;
-        out.push({ o: v.c, d: mul(flusso(v), -1), L: g.L * cm * (0.35 + 0.65 * e), w0: g.vc * cm, w1: (g.vc + g.L * 0.42) * cm, v: c.v, pisa: (0.25 + 0.9 * g.vc) * cm }); }
+    const leaves=maskCtx.getImageData(0,0,w,h), wall=buf.slice();
+    for(let i=0;i<wall.length;i++)if(leaves.data[4*i+3]>60)wall[i]=1;
+    const jets=getti();
+    if(colore && consoleEco.colorPanel.open){
+      const visible=jets.filter(j=>root.EcoPW.interseca(j,P,0)).sort((a,b)=>Number(b.reverse)-Number(a.reverse)||b.v-a.v);
+      const j=visible[0],el=$('#ecoAngoloFlusso');
+      if(j){
+        const ray=norm(sub(add(j.o,mul(j.d,j.L*.5)),P.o)),cos=dot(ray,j.d);
+        const angle=Math.acos(Math.min(1,Math.abs(cos)))*180/Math.PI;
+        el.textContent=j.valve.charAt(0).toUpperCase()+j.valve.slice(1)+(j.reverse?' · rigurgito':' · flusso anterogrado')+
+          ' · angolo acuto fascio–getto '+Math.round(angle)+'° · componente assiale al centro '+Math.round(-100*j.v*cos)+' cm/s (modello).';
+      }else el.textContent='Nessun getto interseca il piano in questa fase.';
     }
-    return out;
-  }
-  function disegnaColore() {
-    if (!mosaico) mosaico = motivoMosaico();
-    for (const j of getti()) {
-      const dpl = dot(sub(j.o, P.o), P.n), half = Math.max(j.w0, j.w1) / 2, vis = 1 - Math.abs(dpl) / (half + 0.5 * G.Tr.cm); if (vis <= 0.05) continue;
-      const dIn = orto(j.d, P.n), li = len(dIn), a = sc3(j.o);
-      const turb = j.v > 1.4 * NYQ, mid = add(j.o, mul(j.d, j.L / 2)), verso = dot(j.d, norm(sub(mid, P.o))) < 0;
-      const lam = Math.min(1, j.v / NYQ), col = verso ? 'rgba(' + Math.round(150 + 105 * lam) + ',' + Math.round(40 + 120 * lam * lam) + ',30,' : 'rgba(40,' + Math.round(90 + 100 * lam * lam) + ',' + Math.round(170 + 85 * lam) + ',';
-      cx.save(); cx.globalAlpha = 0.85 * Math.min(1, vis * 1.4);
-      if (j.pisa) {   /* convergenza del flusso a monte dell'orifizio: anelli di aliasing */
-        const rr = j.pisa * S * Math.min(1, vis * 1.5), up = sc3(add(j.o, mul(j.d, -0.01)));
-        const gr = cx.createRadialGradient(a[0], a[1], 0, a[0], a[1], rr); gr.addColorStop(0, 'rgba(255,230,80,.95)'); gr.addColorStop(0.45, verso ? 'rgba(40,120,255,.9)' : 'rgba(255,60,40,.9)'); gr.addColorStop(1, verso ? 'rgba(40,90,220,.0)' : 'rgba(220,40,30,0)');
-        const ang = Math.atan2(a[1] - up[1], a[0] - up[0]); cx.fillStyle = gr; cx.beginPath(); cx.moveTo(a[0], a[1]); cx.arc(a[0], a[1], rr, ang + Math.PI / 2, ang + 3 * Math.PI / 2); cx.closePath(); cx.fill();
+    lastColorLayer=colorRenderer.render(colorSettings,{P,ox,oy,S,W,H,w,h,wall,inside:sangue,jets,phase:fase,dt:dtUltimo,caseKey:[idQuadro,lesione?.id,grado].join('/')});
+    cx.save();if(coste && ombre)ritagliaFinestra(cx);
+    if(colore){cx.imageSmoothingEnabled=false;cx.drawImage(lastColorLayer,0,0,W,H);}
+    if(consoleEco.mask()){
+      for(let i=0;i<wall.length;i++){leaves.data[4*i]=65;leaves.data[4*i+1]=220;leaves.data[4*i+2]=170;leaves.data[4*i+3]=wall[i]?135:0;}
+      maskCtx.putImageData(leaves,0,0);cx.drawImage(colorMask,0,0,W,H);
+    }
+    if(colore && colorSettings.vectors){
+      for(const jet of jets) {
+        if(!root.EcoPW.interseca(jet,P,0))continue;
+        const a=sc3(jet.o), b=sc3(add(jet.o,mul(jet.d,jet.L*.72)));
+        cx.strokeStyle='#ece4ba';cx.setLineDash([3,5]);cx.beginPath();cx.moveTo(ox,oy);cx.lineTo(...a);cx.stroke();
+        const angle=Math.atan2(b[1]-a[1],b[0]-a[0]);cx.setLineDash([]);cx.strokeStyle='#79f1d2';cx.lineWidth=2;
+        cx.beginPath();cx.moveTo(...a);cx.lineTo(...b);
+        for(const sign of [-1,1]){cx.moveTo(...b);cx.lineTo(b[0]-8*Math.cos(angle+sign*.55),b[1]-8*Math.sin(angle+sign*.55));}cx.stroke();
       }
-      if (li < 0.3) { cx.fillStyle = turb ? mosaico : col + '0.85)'; cx.beginPath(); cx.arc(a[0], a[1], j.w1 / 2 * S * vis, 0, 7); cx.fill(); cx.restore(); continue; }   // getto che attraversa il piano: macchia
-      const L2 = j.L * li, b = sc3(add(j.o, mul(norm(dIn), L2))), ax = [b[0] - a[0], b[1] - a[1]], la = Math.hypot(...ax) || 1, pr = [-ax[1] / la, ax[0] / la];
-      const w0 = j.w0 / 2 * S * vis, w1 = j.w1 / 2 * S * vis;
-      cx.beginPath(); cx.moveTo(a[0] + pr[0] * w0, a[1] + pr[1] * w0); cx.lineTo(b[0] + pr[0] * w1, b[1] + pr[1] * w1);
-      cx.quadraticCurveTo(b[0] + ax[0] / la * w1 * 1.4, b[1] + ax[1] / la * w1 * 1.4, b[0] - pr[0] * w1, b[1] - pr[1] * w1); cx.lineTo(a[0] - pr[0] * w0, a[1] - pr[1] * w0); cx.closePath();
-      if (turb) { cx.translate((quadro * 5) % 48, (quadro * 3) % 48); cx.fillStyle = mosaico; cx.translate(-((quadro * 5) % 48), -((quadro * 3) % 48)); }
-      else { const gr = cx.createLinearGradient(a[0], a[1], b[0], b[1]); gr.addColorStop(0, col + '0.95)'); gr.addColorStop(1, col + '0.25)'); cx.fillStyle = gr; }
-      cx.fill(); cx.restore();
     }
+    cx.restore();
+
   }
   function barraColore(px) {
-    const x = 16, y0 = oy + 56, h = 90, gr = cx.createLinearGradient(0, y0, 0, y0 + h);
-    gr.addColorStop(0, '#ffe24a'); gr.addColorStop(0.25, '#e8402c'); gr.addColorStop(0.5, '#000'); gr.addColorStop(0.75, '#2c64e8'); gr.addColorStop(1, '#4af0ff');
-    cx.fillStyle = gr; cx.fillRect(x - 6, y0, 6, h); cx.font = '500 ' + Math.round(px * 0.75) + 'px system-ui,sans-serif'; cx.fillStyle = 'rgba(255,255,255,.75)'; cx.textAlign = 'left'; cx.textBaseline = 'middle';
-    cx.fillText('+' + Math.round(NYQ * 100), x + 4, y0 + 4); cx.fillText('−' + Math.round(NYQ * 100) + ' cm/s', x + 4, y0 + h - 4);
+    const {low,high}=root.EcoColor.bounds(colorSettings),x=13,y=oy+52,h=Math.min(92,H*.22);
+    for(let i=0;i<h;i++){
+      const v=high-(high-low)*i/h,q=v/(v<0?-low:high);
+      cx.fillStyle='rgb('+root.EcoColor.rgb(q,colorSettings.invert).join(',')+')';cx.fillRect(x,y+i,7,1);
+    }
+    cx.font='500 '+Math.max(10,px*.8)+'px system-ui';cx.fillStyle='#edf4f7';cx.textAlign='left';cx.textBaseline='middle';
+    cx.fillText('+'+Math.round(100*high),x+10,y);cx.fillText('0',x+10,y+h*high/(high-low));
+    cx.fillText(Math.round(low*100)+' cm/s',x+10,y+h);
+  }
+  const names={VS:/^Left ventricle/,VD:/^Right ventricle/,AS:/^Left atrium/,AD:/^Right atrium/,Ao:/^Ascending aorta/,AP:/^Pulmonary trunk/};
+  function contorniDiagnostici(c){
+    const focus=names[consoleEco.highlight()];cx.save();cx.lineWidth=1.5;
+    const audit=consoleEco.audit(), paths=[];
+    if(audit && buf){
+      // Confronto diretto fra il bordo raster del tessuto e il taglio triangolare.
+      cx.fillStyle='#de63ca';
+      const w=pm.width,h=pm.height;
+      for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+        const i=y*w+x;if(buf[i] && (!buf[i-1] || !buf[i+1] || !buf[i-w] || !buf[i+w]))cx.fillRect(x*2,y*2,2,2);
+      }
+    }
+    for(const s of sezione)for(const ch of s.catene){
+      if(!audit && !consoleEco.contours() && !focus?.test(s.nome))continue;
+      cx.strokeStyle=focus?.test(s.nome)?'#6affc7':ch.chiusa?'#5ed1ef':'#ffad60';cx.beginPath();traccia(cx,ch,c,1);cx.stroke();
+      if((consoleEco.contours() || audit) && !ch.chiusa){for(const j of [0,ch.p.length-3]){const q=sc3(ch.p.subarray(j,j+3));cx.fillStyle='#ffad60';cx.fillRect(q[0]-2,q[1]-2,4,4);}}
+      if(audit && ['mio','atrio','vaso','pap'].includes(s.tipo)){
+        const xy=[];for(let j=0;j<ch.p.length;j+=3)xy.push(sc3(ch.p.subarray(j,j+3)));
+        if(ch.chiusa)xy.push(xy[0]);paths.push(xy);
+      }
+    }
+    if(audit){
+      const hits=sezioni.incrociPropri(paths);
+      cx.strokeStyle='#fff05a';for(const [x,y] of hits){cx.beginPath();cx.arc(x,y,4,0,2*Math.PI);cx.stroke();}
+      $('#ecoDiagEsito').textContent=hits.length+' incroci interni ai segmenti. Giallo = incrocio da rivedere; magenta = bordo del tessuto raster; azzurro = contorno chiuso; arancio = contorno aperto.';
+    }
+    cx.restore();
+  }
+  function pianoIdeale(c){
+    // Inset nello stesso istante e alla stessa scala relativa, sul piano bersaglio.
+    if(!idealCache || idealCache.P!==bersP || idealCache.model!==modelloQuadro){
+      idealCache={P:bersP,model:modelloQuadro,items:materiali.filter(m=>m.mesh.tipo==='mio'||m.mesh.tipo==='atrio').map(m=>({campo:m.campo,faces:m.campo.candidati(bersP)}))};
+    }
+    const h=H*.26,w=h*1.35,k=h*.85/bersP.prof;
+    cx.save();cx.fillStyle='#101d27';cx.fillRect(W-w-5,48,w,h);cx.translate(W-w*.5-5,62);cx.strokeStyle='#89dac9';cx.lineWidth=1;
+    for(const item of idealCache.items){
+      const mesh=item.campo.aggiorna(c);for(const ch of taglia({...mesh,tri:item.faces},bersP.o,bersP.n,true)){
+        cx.beginPath();for(let j=0;j<ch.p.length;j+=3){const rel=sub(ch.p.subarray(j,j+3),bersP.o);cx[j?'lineTo':'moveTo'](dot(rel,bersP.u)*k,dot(rel,bersP.d)*k);}
+        if(ch.chiusa)cx.closePath();cx.stroke();
+      }
+    }cx.font='11px system-ui';cx.fillStyle='white';cx.textAlign='center';cx.fillText('Piano ideale',0,0);cx.restore();
   }
   /* ---- Doppler continuo lungo la linea: spettro velocità–tempo della valvola attraversata ---- */
   function lineaDir() { return norm(add(mul(P.d, Math.cos(mmAng)), mul(P.u, Math.sin(mmAng)))); }
   function valvolaSullaLinea() {
     const dl = lineaDir(); let best = null, bd = 1.6 * G.Tr.cm;
-    for (const v of V) { if (!['aortica', 'mitrale', 'tricuspide'].includes(v.nome)) continue; const w = sub(v.c, P.o), t = dot(w, dl); if (t <= 0) continue; const pd = len(sub(w, mul(dl, t))); if (pd < bd) { bd = pd; best = v; } }
+    for (const v of valvoleAttuali) { const w = sub(v.c, P.o), t = dot(w, dl); if (t <= 0 || t > P.prof) continue; const pd = len(sub(w, mul(dl, t))); if (pd < Math.min(bd, v.r)) { bd = pd; best = v; } }
     return best;
   }
-  let cwT = 0, cwV = null;
+  let cwT = 0, cwV = null, pw=false, gate=8, nyquist=1;
+  let tdi=false, puntiAnelli=[];
+  function campioneTessuto() {
+    if(!puntiAnelli.length) {
+      for(const v of V.filter(v=>v.tipo==='av')){
+        const ex=norm(orto(sub(v.avanti,v.c),v.n)),ey=cross(v.n,ex);
+        for(let i=0;i<96;i++){
+          const a=i*2*Math.PI/96;
+          puntiAnelli.push(add(v.c,add(mul(ex,Math.cos(a)*v.r),mul(ey,Math.sin(a)*v.r))));
+        }
+      }
+    }
+    const dl=lineaDir(),centro=add(P.o,mul(dl,gate*G.Tr.cm)),c=contrazione(fase)*contr;
+    let near=null,best=.30*G.Tr.cm;
+    for(const p of puntiAnelli){
+      const d=len(sub(deforma(G,p,c,[]),centro));
+      if(d<best){near=p;best=d;}
+    }
+    return near?[root.EcoPW.velocitaTessuto(near,fase,fc,G.Tr.cm,dl,(p,f)=>deforma(G,p,contrazione(f)*contr,[]))]:[];
+  }
+  function impostaGate(cm) {
+    gate=Math.max(.5, Math.min(24, P && G ? P.prof/G.Tr.cm : 24, cm));
+    $('#ecoGate').value=gate; $('#ecoGateV').textContent=gate.toFixed(1)+' cm';
+    azzeraMM();
+  }
   function campionaCW(dt) {
     const r = mm.getBoundingClientRect(), dpr = Math.min(root.devicePixelRatio || 1, 1.5), w = Math.max(60, Math.round(r.width * dpr)), h = Math.max(40, Math.round(r.height * dpr));
     if (mm.width !== w || mm.height !== h) { mm.width = w; mm.height = h; azzeraMM(); }
+    if(pw) {
+      mmAcc+=dt*w/3; const dx=Math.min(w,Math.floor(mmAcc)); if(dx<1)return; mmAcc-=dx;
+      mmx.drawImage(mm,-dx,0);mmx.fillStyle='#000';mmx.fillRect(w-dx,0,dx,h);
+      mmx.fillStyle='#547586';mmx.fillRect(w-dx,h/2,dx,1);
+      const segnali=gate*G.Tr.cm>P.prof ? [] : tdi ? campioneTessuto() : root.EcoPW.campiona(getti(),P.o,lineaDir(),gate*G.Tr.cm,.3*G.Tr.cm);
+      for(const v of segnali) {
+        const y=h/2-root.EcoPW.alias(v,nyquist)*.46*h/nyquist;
+        mmx.fillStyle='#e4ebef';mmx.fillRect(w-dx,y-1,dx,2);
+      }
+      return;
+    }
     if ((cwT -= dt) <= 0) { cwT = 0.4; cwV = valvolaSullaLinea(); testoCW(); }
     mmAcc += dt * w / 3; const dx = Math.floor(mmAcc); if (dx < 1) return; mmAcc -= dx;
     mmx.drawImage(mm, -dx, 0); mmx.fillStyle = '#000'; mmx.fillRect(w - dx, 0, dx, h);
@@ -1431,11 +1903,11 @@ function avvia() {
   function testoCW() {
     const el = $('#ecoCWTesto'); if (!el) return;
     if (!cwV) { el.innerHTML = '<b>Doppler continuo</b> Porta la linea tratteggiata attraverso una valvola (tocca l’immagine). Dall’apice il fascio è quasi parallelo ai flussi. Scala ±6 m/s; sopra la linea di base i flussi verso la sonda.'; return; }
-    const dl = lineaDir(), nome = { aortica: 'Valvola aortica', mitrale: 'Valvola mitrale', tricuspide: 'Valvola tricuspide' }[cwV.nome];
+    const dl = lineaDir(), nome = { aortica: 'Valvola aortica', mitrale: 'Valvola mitrale', tricuspide: 'Valvola tricuspide', polmonare: 'Valvola polmonare' }[cwV.nome];
     const ang = Math.acos(Math.min(1, Math.abs(dot(flusso(cwV), dl)))) * 180 / Math.PI, cs = Math.cos(ang * Math.PI / 180), parti = [];
     for (const dir of [1, -1]) {
       const m = misureCW(cwV.nome, lesione, dir); if (m.vmax < 0.05) continue; const v = m.vmax * cs;
-      const lab = dir === 1 ? (cwV.nome === 'aortica' ? 'eiezione' : 'riempimento') : 'rigurgito';
+      const lab = dir === 1 ? (cwV.tipo === 'sl' ? 'eiezione' : 'riempimento') : 'rigurgito';
       parti.push(lab + ': Vmax ' + v.toFixed(1).replace('.', ',') + ' m/s · picco ' + Math.round(4 * v * v) + ' mmHg' + (dir === 1 && lesione && lesione.valv === cwV.nome && lesione.tipo === 'stenosi' ? ' · medio ' + Math.round(m.medio * cs * cs) + ' mmHg' : ''));
     }
     el.innerHTML = '<b>' + nome + ' · angolo con il flusso ' + Math.round(ang) + '°</b> ' + esc(parti.join(' — ')) + (ang > 20 ? ' <em>Il fascio non è parallelo al flusso: la velocità è sottostimata (×cos ' + Math.round(ang) + '°).</em>' : '');
@@ -1443,6 +1915,8 @@ function avvia() {
   function aiuto() {
     const a = $('#ecoAiuto');
     a.textContent = calibro ? (misure.length && !misure[misure.length - 1][1] ? 'Tocca il secondo punto.' : 'Calibro: immagine ferma. Tocca due punti sull’immagine; per il diametro del ventricolo sinistro misura in telediastole, da endocardio a endocardio, perpendicolare all’asse, alle punte dei lembi mitralici.')
+      : pw && tdi ? 'TDI anulare: in apicale tocca la cerniera mitralica o tricuspidale. Il tracciato mostra la componente lungo il fascio della velocità del tessuto animato, in cm/s.'
+      : pw ? 'Doppler pulsato: tocca il flusso per centrare un campione di 3 mm. Se il punto esce dal getto lo spettro si spegne. Quando la velocità supera il limite di Nyquist il tracciato ricompare dall’altro lato della linea di base.'
       : doppler ? 'Doppler continuo: la linea tratteggiata è il fascio. Tocca l’immagine per farla passare da una valvola; lo spettro scorre sotto, le misure sono in alto a sinistra. Per misurare bene il fascio deve essere parallelo al flusso: dall’apice per aortica, mitrale e tricuspide.'
       : mmodo ? 'M-mode: la linea tratteggiata è il fascio campionato nel tempo (sotto). Tocca l’immagine per spostarla. In asse lungo, attraverso le punte mitraliche, mostra setto, cavità e parete posteriore che si avvicinano in sistole.' : '';
   }
@@ -1489,7 +1963,7 @@ function avvia() {
     $('#ecoPassaggio').hidden = casoAvviato || !['a4c', 'a5c'].includes(idVista);
     $('#ecoTesto').innerHTML = '<h3>' + esc(v.nome) + '</h3><p><b>Come si ottiene.</b> ' + esc(v.sonda) + '</p><p><b>Che cosa vedi.</b> ' + esc(v.vedi) + '</p><p><b>Che cosa si valuta</b></p><ul>' + v.valuta.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' +
       (REALE[idVista] ? '<p><a class="btn" href="' + REALE[idVista] + '" target="_blank" rel="noopener">Confronta con un esame reale ↗</a></p><p class="eco-fonte">Riferimento esterno su Radiopaedia. Confronta orientamento, profilo delle cavità e strutture che entrano nel piano.</p>' : '') +
-      '<p><a class="btn" href="https://pie.med.utoronto.ca/tte/TTE_content/assets/applications/TTE-HTML5-SV/index.html" target="_blank" rel="noopener">Apri i cine clinici di Toronto</a></p><p class="eco-fonte">Nel menu View scegli ' + esc(VISTA_TORONTO[idVista]) + ' per confrontare questa sezione con una registrazione del Toronto General Hospital.</p>' +
+      (VISTA_TORONTO[idVista] ? '<p><a class="btn" href="https://pie.med.utoronto.ca/tte/TTE_content/assets/applications/TTE-HTML5-SV/index.html" target="_blank" rel="noopener">Apri i cine clinici di Toronto</a></p><p class="eco-fonte">Nel menu View scegli ' + esc(VISTA_TORONTO[idVista]) + ' per confrontare questa sezione con una registrazione del Toronto General Hospital.</p>' : '') +
       '<p class="eco-fonte">Proiezioni standard secondo le raccomandazioni ASE 2019 per l’ecocardiogramma transtoracico: <a href="https://doi.org/10.1016/j.echo.2018.06.004" target="_blank" rel="noopener">Mitchell C et al. J Am Soc Echocardiogr 2019;32:1–64</a>.</p>';
     document.querySelectorAll('#ecoViste button').forEach(b => b.classList.toggle('on', b.dataset.v === idVista)); $('#eco3dTitolo').textContent = passaggioApicale ? 'Obiettivo · cinque camere' : v.nome;
   }
@@ -1505,19 +1979,30 @@ function avvia() {
           const m = salda(pos, g.index.array); m.nome = o.userData.sourceName || o.name.replace(/_/g, ' '); m.layer = o.userData.layer; m.asseEtichetta = o.userData.ecoTrunkAxis; m.tipo = tipoDi(m.nome); M.push(m);
         });
         G = reperi(M); if (!G) throw new Error('modello senza le quattro camere'); correggiSetto(M, G); V = valvole(M, G); G.V = V; G.Tr = torace(G); G.ossa = ossaM;
+        volumeEco=root.EcoVolume.costruisci(M,.08*G.Tr.cm);
+        superfici=V.map(sezioni.lembi); superfici.flat().forEach(m=>{m.valvola=true;});
         scegliQuadro(idQuadro); aggiorna();
+        root.ISO_ECO_ANATOMIA.collega($('#ecoIspeziona'), {
+          fase:()=>fase,
+          modelli(f) {
+            fermaFase(f);
+            const c=contrazione(f)*contr;
+            aggiornaTessuti(c);aggiornaValvole(c);
+            return materiali.map(({mesh,campo})=>({nome:mesh.nome,layer:mesh.layer,m:campo.aggiorna(c)}))
+              .concat(superfici.flatMap((foglie,i)=>foglie.map((m,j)=>({nome:V[i].nome+' leaflet '+(j+1),layer:'valvole',valvola:V[i].nome,m}))));
+          }
+        });
         try { crea3d(gltf); }
         catch (e) {
           r3 = null; cam = null; ventaglio = null;
           const old = $('#eco3d'), c = document.createElement('canvas'); c.id = old.id; old.replaceWith(c);
-          if (root.ISO_ECO_2D) local2d = root.ISO_ECO_2D.crea(c, () => ({ G, P, M, ossa: visibili.scheletro ? scheletroM : [], bersP, fantasma, modo: $('#ecoManovra').value }), p => { posa = scivola(G.Tr, posa, p); mosso = true; sporcoP = sporco3d = true; }, iniziaAngoli, trascinaAngoli);
+          local2d=attivaDisegno2d(c);
           corpo();
           suggerimentoManovra();
           document.querySelectorAll('#ecoStrati button[data-s]').forEach(b => { if (b.dataset.s !== 'fantasma' && b.dataset.s !== 'scheletro') { b.disabled = true; b.title = 'Livello disponibile nella vista 3D'; } });
           if (!local2d) document.querySelector('.eco-3dhint').textContent = 'Localizzatore non disponibile. Ecografia e cursori restano utilizzabili.';
         }
-        root.ISO_ECO_ANATOMIA.collega($('#ecoIspeziona'), gltf.scene);
-        stato.hidden = true; vista.dataset.pronto = '1';
+        aggiornaComandiMappa(); stato.hidden = true; vista.dataset.pronto = '1';
       } catch (e) { stato.textContent = 'Non riesco a preparare il modello: ' + e.message; }
     }, undefined, () => { stato.textContent = 'Modello del cuore non disponibile. Controlla la connessione e riapri la scheda.'; avvia.caricato = false; });
   }
@@ -1536,7 +2021,7 @@ function avvia() {
   document.querySelectorAll('.ecoTgc').forEach((el, i) => el.addEventListener('input', e => { tgc[i] = +e.target.value; }));
   /* angoli della sonda: cursori e maniglie 3D restano allineati */
   function angoli(r0, f0, i0) {
-    rot = Math.max(-180, Math.min(180, Math.round(r0))); fan = Math.max(-45, Math.min(45, Math.round(f0))); incl = Math.max(-45, Math.min(45, Math.round(i0)));
+    rot = Math.max(-180, Math.min(180, Math.round(r0*10)/10)); fan = Math.max(-45, Math.min(45, Math.round(f0*10)/10)); incl = Math.max(-45, Math.min(45, Math.round(i0*10)/10));
     $('#ecoRot').value = rot; $('#ecoFan').value = fan; $('#ecoInc').value = incl; $('#ecoRotV').textContent = rot + '°'; $('#ecoFanV').textContent = fan + '°'; $('#ecoIncV').textContent = incl + '°';
   }
   function posiziona() { passaggioApicale = false; profonditaAuto = null; posa = null; bersP = null; mosso = false; esercizio = false; angoli(0, 0, 0); sporcoP = true; }
@@ -1544,12 +2029,12 @@ function avvia() {
     if (!G || casoAvviato) return;
     idVista = 'a5c'; posiziona(); passaggioApicale = true;
     posa = piano(G, 'a4c'); bersP = piano(G, 'a5c');
-    profUtente = 0; misure = []; azzeraMM(); inquadra();
-    $('#ecoManovra').value = 'fan'; suggerimentoManovra(); testo(); aggiorna();
+    profUtente = 0; misure = []; azzeraMM();
+    $('#ecoManovra').value = 'fan'; suggerimentoManovra(); testo(); aggiorna(); inquadra();
     $('.eco-main').scrollTop = 0;
     $('#eco3d').scrollIntoView({ block: 'nearest' });
   });
-  $('#ecoViste').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !b.dataset.v) return; idVista = b.dataset.v; inquadra(); profUtente = 0; $('#ecoProfV').textContent = 'auto'; misure = []; azzeraMM(); posiziona(); testo(); aggiorna(); $('.eco-main').scrollTop = 0; });
+  $('#ecoViste').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !b.dataset.v) return; idVista = b.dataset.v; profUtente = 0; $('#ecoProfV').textContent = 'auto'; misure = []; azzeraMM(); posiziona(); testo(); aggiorna(); inquadra(); $('.eco-main').scrollTop = 0; });
   $('#ecoRot').addEventListener('input', e => { angoli(+e.target.value, fan, incl); mosso = true; sporcoP = true; });
   $('#ecoFan').addEventListener('input', e => { angoli(rot, +e.target.value, incl); mosso = true; sporcoP = true; });
   $('#ecoInc').addEventListener('input', e => { angoli(rot, fan, +e.target.value); mosso = true; sporcoP = true; });
@@ -1573,16 +2058,39 @@ function avvia() {
   $('#ecoProf').addEventListener('input', e => { profUtente = +e.target.value; $('#ecoProfV').textContent = profUtente + ' cm'; aggiorna(); azzeraMM(); });
   $('#ecoGua').addEventListener('input', e => { guadagno = +e.target.value; $('#ecoGuaV').textContent = (guadagno > 0 ? '+' : '') + guadagno; });
   $('#ecoCal').addEventListener('click', e => { calibro = !calibro; e.target.classList.toggle('on', calibro); if (calibro) { pausa = true; $('#ecoPausa').textContent = 'Riprendi'; } else misure = []; aiuto(); });
-  function pannello() { $('#ecoSchermo').classList.toggle('mmodo', mmodo || doppler); $('#ecoSchermo').classList.toggle('cw', doppler); $('#ecoMMb').classList.toggle('on', mmodo); $('#ecoCW').classList.toggle('on', doppler); W = 0; misura(); azzeraMM(); aiuto(); }
-  $('#ecoMMb').addEventListener('click', () => { mmodo = !mmodo; if (mmodo) doppler = false; pannello(); });
+  function pannello() { $('#ecoSchermo').classList.toggle('mmodo', mmodo || doppler); $('#ecoSchermo').classList.toggle('cw', doppler); $('#ecoMMb').classList.toggle('on', mmodo); $('#ecoCW').classList.toggle('on', doppler && !pw); $('#ecoPW').classList.toggle('on',pw); $('#ecoPWComandi').hidden=!pw; W = 0; misura(); azzeraMM(); aiuto(); }
+  $('#ecoMMb').addEventListener('click', () => { mmodo = !mmodo; if (mmodo) {doppler=false;pw=false;} pannello(); });
   $('#ecoCW').addEventListener('click', () => {
-    doppler = !doppler; if (doppler) { mmodo = false;
+    doppler = pw || !doppler; pw=false; if (doppler) { mmodo = false;
       /* la linea parte sulla valvola malata (o sulla mitrale), se è nel piano */
       const v = V.find(x => x.nome === (lesione ? lesione.valv : 'mitrale')); if (v && P) { const w = sub(v.c, P.o); mmAng = Math.max(-MEZZO, Math.min(MEZZO, Math.atan2(dot(w, P.u), dot(w, P.d)))); }
       cwT = 0; }
     pannello();
   });
-  $('#ecoColor').addEventListener('click', e => { colore = !colore; e.target.classList.toggle('on', colore); });
+  $('#ecoPW').addEventListener('click',()=>{
+    pw=!pw;doppler=pw;mmodo=false;
+    if(pw && P) {
+      const v=valvoleAttuali.find(v=>v.nome===(lesione?.valv || (idVista==='rv-out'?'polmonare':'mitrale')));
+      if(v) {
+        const w=sub(v.c,P.o);
+        mmAng=Math.max(-MEZZO,Math.min(MEZZO,Math.atan2(dot(w,P.u),dot(w,P.d))));
+        impostaGate(len(w)/G.Tr.cm);
+      }
+    }
+    testoPW();
+    pannello();
+  });
+  function testoPW() {
+    $('#ecoCWTesto').textContent=(tdi?'TDI anulare · tessuto':'Doppler PW · sangue')+' · scala ±'+Math.round(100*nyquist)+' cm/s';
+  }
+  $('#ecoPWSorgente').addEventListener('change',e=>{
+    tdi=e.target.value==='tessuto';const scala=$('#ecoNyq');
+    scala.min=tdi?2:20;scala.max=tdi?40:200;scala.step=tdi?1:5;scala.value=tdi?15:100;
+    nyquist=Number(scala.value)/100;$('#ecoNyqV').textContent=scala.value+' cm/s';testoPW();aiuto();azzeraMM();
+  });
+  $('#ecoGate').addEventListener('input',e=>impostaGate(Number(e.target.value)));
+  $('#ecoNyq').addEventListener('input',e=>{nyquist=Number(e.target.value)/100;$('#ecoNyqV').textContent=e.target.value+' cm/s';testoPW();azzeraMM();});
+  $('#ecoColor').addEventListener('click', e => { colore = !colore; e.target.classList.toggle('on', colore);consoleEco.colorPanel.hidden=!colore;consoleEco.colorPanel.open=colore; });
   function scegliLesione(id) {
     const L = VALVULOPATIE.find(x => x.id === id); lesione = L ? Object.assign({}, L, { g: L.gradi[grado], grado }) : null;
     document.querySelectorAll('#ecoValv button').forEach(b => b.classList.toggle('on', b.dataset.l === (L ? L.id : '')));
@@ -1599,6 +2107,68 @@ function avvia() {
   $('#ecoGradi').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; grado = b.dataset.g; scegliLesione(lesione ? lesione.id : ''); });
   $('#ecoGradi').hidden = true;
   $('#ecoZero').addEventListener('click', () => { posiziona(); testo(); aggiorna(); });
+  const simpson=root.EcoSimpson.collega(vista,{
+    caso:()=>[idQuadro,lesione?.id,grado,contr,fc].join('/'),
+    stato:()=>[idVista,fase,rot,fan,incl,posa?.o,posa?.d,posa?.u,pausa].join('/'),
+    prepara(id,f) {
+      if(!P || casoAvviato || sporcoP)return false;
+      if(idVista!==id){idVista=id;posiziona();testo();aggiorna();inquadra();sporcoP=false;}
+      fermaFase(f);tela.scrollIntoView({block:'nearest'});return true;
+    }
+  });
+  function acquisitionPose(){return {idVista,idQuadro,grado,les:lesione?.id || '',posa:{o:[...posa.o],d:[...posa.d],u:[...posa.u],prof:posa.prof},rot,fan,incl,profUtente,fase,fc,contr,coste,guadagno};}
+  const archivio = {
+    taglia, ortogonale: p=>orienta3(p,Math.PI/2,0,0), ferma:fermaFase,
+    acquisisci() {
+      if (!P || casoAvviato) return null;
+      if (sporcoP) { aggiorna(); sporcoP=false; }
+      disegna();
+      return { img:tela.toDataURL('image/jpeg',.74),
+        label:VISTE.find(x=>x.id===idVista).breve+' · '+Math.round(fase*100)+'% · '+(lesione ? lesione.nome+' '+grado : QUADRI.find(x=>x.id===idQuadro).nome),
+        pose:acquisitionPose() };
+    },
+    ripristina(v) {
+      const vec=a=>Array.isArray(a) && a.length===3 && a.every(Number.isFinite);
+      if (!G || casoAvviato || !VISTE.some(x=>x.id===v.idVista) || !QUADRI.some(x=>x.id===v.idQuadro) ||
+          !v.posa || ![v.posa.o,v.posa.d,v.posa.u].every(vec) || !Number.isFinite(v.posa.prof) || !(v.posa.prof>0) ||
+          Math.abs(len(v.posa.d)-1)>.001 || Math.abs(len(v.posa.u)-1)>.001 || Math.abs(dot(v.posa.d,v.posa.u))>.001 ||
+          ![v.rot,v.fan,v.incl,v.profUtente,v.fase,v.fc,v.contr,v.guadagno].every(Number.isFinite) ||
+          !(v.fc>=40 && v.fc<=150 && v.contr>=.1 && v.contr<=1.2 && v.fase>=0 && v.fase<1) ||
+          !['lieve','moderata','severa'].includes(v.grado)) return false;
+      idVista=v.idVista; idQuadro=v.idQuadro; grado=v.grado; posiziona(); scegliLesione(v.les);
+      posa={...v.posa}; mosso=true; angoli(v.rot,v.fan,v.incl); profUtente=v.profUtente;
+      fc=v.fc;contr=v.contr;guadagno=v.guadagno;coste=v.coste;
+      $('#ecoFc').value=fc; $('#ecoFcV').textContent=fc+'/min'; $('#ecoCo').value=contr*100; etichettaContr();
+      $('#ecoGua').value=guadagno; $('#ecoGuaV').textContent=guadagno; $('#ecoOssa').classList.toggle('on',coste);
+      if(profUtente){$('#ecoProf').value=profUtente;$('#ecoProfV').textContent=profUtente+' cm';}
+      fermaFase(v.fase); misure=[]; azzeraMM(); testo(); aggiorna(); inquadra(); sporcoP=false; return true;
+    }
+  };
+  const studio=root.EcoStudio.collega(vista,archivio);
+  function poseUI(){
+    const chains=sezione.flatMap(s=>s.catene);
+    return P && {id:idVista,o:P.o,n:P.n,cm:G.Tr.cm,rot,fan,incl,color:colore,caseMode:casoAvviato,loops:chains.length,open:chains.filter(c=>!c.chiusa).length};
+  }
+  function aggiornaVettori3D(){
+    if(!scena)return;
+    if(!vectorGroup){vectorGroup=new T.Group();scena.add(vectorGroup);}
+    const jets=colore&&colorSettings.vectors?getti():[];
+    while(vectorGroup.children.length<jets.length)vectorGroup.add(new T.ArrowHelper(new T.Vector3(0,1,0),new T.Vector3(),1,0x68ffcf));
+    vectorGroup.children.forEach((a,i)=>{const j=jets[i];a.visible=!!j;if(j){a.position.fromArray(j.o);a.setDirection(new T.Vector3().fromArray(j.d));a.setLength(j.L,.18*j.L,.11*j.L);}});
+    if(jets.length || vectorGroup.visible){sporco3d=true;}vectorGroup.visible=!!jets.length;
+  }
+  const consoleEco=root.EcoConsole.collega(vista,{views:VISTE,settings:colorSettings,pose:poseUI,
+    highlight(id){for(const m of M||[])if(m.oggetto)m.oggetto.material.emissive.setHex(names[id]?.test(m.nome)?0x278b71:0);sporco3d=true;},
+    wire(on){for(const m of M||[])if(m.oggetto)m.oggetto.material.wireframe=on;sporco3d=true;},
+    regurgitation(regurg){if(!G || casoAvviato)return;$('#ecoViste [data-v="a4c"]').click();scegliLesione(regurg?'im':'');fermaFase(regurg ? .18 : .51);if(!colore)$('#ecoColor').click();},
+    record(){if(!P || casoAvviato)return null;return {version:1,pose:acquisitionPose(),color:colore,settings:{...colorSettings}};},
+    restore(v){
+      if(!v || v.version!==1 || !v.pose || !archivio.ripristina(v.pose))return false;
+      for(const [key,input] of Object.entries(consoleEco.inputs)){const el=$('#ecol-'+key), value=v.settings?.[key];if(Number.isFinite(value)){colorSettings[key]=Math.max(+el.min,Math.min(+el.max,value));input();}}
+      for(const key of ['invert','vectors']){colorSettings[key]=v.settings?.[key]===true;$('#ecol-'+key).checked=colorSettings[key];}
+      if(colore!==!!v.color)$('#ecoColor').click();consoleEco.refreshLegend();return true;
+    }
+  });
   testo(); scegliQuadro('normale');
   new MutationObserver(() => mostra(vista.classList.contains('on'))).observe(vista, { attributes: true, attributeFilter: ['class'] });
   root.addEventListener('resize', () => { sporco3d = true; });
@@ -1607,20 +2177,27 @@ function avvia() {
   function avviaCaso(id) {
     const caso = root.ISO_AMBULATORIO && root.ISO_AMBULATORIO.casi[id];
     if (!caso || !G || !vista.dataset.torace) return false;
-    idVista = caso.vista; grado = caso.grado; posiziona(); inquadra(); scegliLesione(id); testo(); aggiorna();
+    idVista = caso.vista; grado = caso.grado; posiziona(); scegliLesione(id); testo(); aggiorna(); inquadra();
     fc = caso.fc; $('#ecoFc').value = fc; $('#ecoFcV').textContent = fc + '/min';
-    $('#ecoAllena').click(); casoAvviato = true; return true;
+    $('#ecoAllena').click(); casoAvviato = true; $('#ecoArchivio').hidden = true; return true;
   }
   function acquisisciCaso() {
     if (!casoAvviato || sporcoP || !P || !bersP || !allineata) return null;
     disegna(); return $('#ecoTela').toDataURL('image/jpeg', .9);
   }
-  root.ISO_ECO = { avviaCaso, acquisisciCaso, visibilitaCaso: on => { if (casoAvviato) mostra(on); }, _masc: masc, _fase: f => { fase = f; },
+  root.ISO_ECO = { avviaCaso, acquisisciCaso, visibilitaCaso: on => { if (casoAvviato) mostra(on); }, _masc: masc, _color:()=>lastColorLayer, _fase: f => { fase = f; },
+    // Audit puntuale nella maschera prima di grana e riflessioni speculari.
+    _materiale(x,y){
+      const u=Math.floor(x*pm.width),v=Math.floor(y*pm.height);
+      if(!sangue || u<0 || v<0 || u>=pm.width || v>=pm.height)return null;
+      const i=v*pm.width+u,mask=px2.getImageData(u,v,1,1).data;
+      return [buf[i],sangue[i],mask[0],mask[3]];
+    },
     /* per i test: posizione della sonda sullo schermo (pixel della pagina) */
     _sonda: () => { if (!P) return null; const c = $('#eco3d').getBoundingClientRect(); if (local2d) { const q = root.ISO_ECO_2D.proietta(P.o, G.Tr, $('#eco3d').width, $('#eco3d').height); return [c.left + q[0] * c.width / $('#eco3d').width, c.top + q[1] * c.height / $('#eco3d').height]; } if (!cam) return null; const q = new T.Vector3().fromArray(P.o).project(cam); return [(q.x + 1) / 2 * c.width + c.left, (1 - q.y) / 2 * c.height + c.top]; },
     /* per i test: coordinate di schermo (pixel della tela) di un punto 3D, assi e scala */
     _geo: () => { const A = assi(G), sc = p => { const w = sub(p, P.o); return [(dot(w, P.u) * S + ox), (dot(w, P.d) * S + oy), dot(w, P.n) / G.Tr.cm]; };
-      return { cmPx: G.Tr.cm * S, W, H, apE: sc(A.apE), mi: sc(A.mi), ao: sc(A.ao), lungo: z => sc(add(A.apE, mul(A.asse, z * A.Lc))), asse: [dot(A.asse, P.u), dot(A.asse, P.d)], etichette: posEt.map(e => e[0]) }; }, stato: () => ({ pronto: !!G, vista: idVista, catene: sezione.reduce((s, x) => s + x.catene.length, 0), fase, localizzatore: local2d ? '2d' : r3 ? '3d' : 'assente', bmode: bmode && bmode.stato() }), vista: id => { const b = document.querySelector('#ecoViste button[data-v="' + id + '"]'); if (b) b.click(); } };
+      return { contattoCm:P.o.map(x=>x/G.Tr.cm), cmPx: G.Tr.cm * S, W, H, apE: sc(A.apE), mi: sc(A.mi), ao: sc(A.ao), lungo: z => sc(add(A.apE, mul(A.asse, z * A.Lc))), asse: [dot(A.asse, P.u), dot(A.asse, P.d)], etichette: posEt.map(e => e[0]) }; }, stato: () => ({ pronto: !!G, vista: idVista, catene: sezione.reduce((s, x) => s + x.catene.length, 0), fase, localizzatore: local2d ? '2d' : r3 ? '3d' : 'assente', bmode: bmode && bmode.stato(), colore, rot,fan,incl, parametriColor:{...colorSettings} }), vista: id => { const b = document.querySelector('#ecoViste button[data-v="' + id + '"]'); if (b) b.click(); } };
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', avvia); else avvia();
 })(typeof self !== 'undefined' ? self : this);
