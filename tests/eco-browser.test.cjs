@@ -18,7 +18,7 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
     if(req.url==='/standalone.html'){res.setHeader('Content-Type','text/html');fs.createReadStream(standalone).pipe(res);return;}
     const file=path.resolve(radice,'.'+new URL(req.url,'http://localhost').pathname);
     if(!file.startsWith(radice+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404).end();return;}
-    const tipi={'.js':'text/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.glb':'model/gltf-binary'};
+    const tipi={'.mjs':'text/javascript','.wasm':'application/wasm','.js':'text/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.glb':'model/gltf-binary'};
     res.setHeader('Content-Type',tipi[path.extname(file)]||'application/octet-stream');fs.createReadStream(file).pipe(res);
   });
   const port=await listen(server), reserve=http.createServer(), wd=await listen(reserve);
@@ -40,7 +40,7 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
     for(const mode of (process.env.ECO_GESTI?['3d']:['3d','2d'])){
       const args=['--headless=new','--no-sandbox','--disable-dev-shm-usage','--window-size=1280,980'];
       args.push(...(mode==='3d'?['--use-angle=swiftshader','--enable-unsafe-swiftshader']:['--disable-webgl']));
-      sid=(await request('/session','POST',{capabilities:{alwaysMatch:{browserName:'chrome','goog:chromeOptions':{args}}}})).sessionId;
+      sid=(await request('/session','POST',{capabilities:{alwaysMatch:{browserName:'chrome','goog:chromeOptions':{args,...(process.env.ISO_CHROMIUM?{binary:process.env.ISO_CHROMIUM}:{})}}}})).sessionId;
       if(process.env.ECO_MATERIAL_ONLY){
         await require('./support/eco-materiali.cjs')({api,js,frame,wait,port});
         break;

@@ -1,0 +1,34 @@
+#medicalTutor{flex:none;color:var(--accent);border-color:var(--line);font-weight:650;min-height:36px}
+#medicalPanel{--pad:clamp(12px,1.8vw,22px);position:fixed;inset:0 0 0 auto;z-index:125;width:var(--tutor-width,385px);height:100dvh;color:var(--fg);background:var(--panel);border-inline-start:1px solid var(--line);box-shadow:-8px 0 26px #16213412;display:flex;flex-direction:column;font-size:14px}
+#medicalPanel[hidden]{display:none}
+body.tutor-open>.app{margin-inline-end:var(--tutor-width,385px)}
+body.tutor-open .top{flex-wrap:wrap}
+body.tutor-open .nav{max-width:100%;overflow-x:auto}
+#medicalPanel header{padding: max(14px,env(safe-area-inset-top)) var(--pad) 12px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+#medicalPanel h2{font:500 24px/1.2 Georgia,serif;margin:3px 0}
+#medicalPanel small,#medicalPanel .muted{color:var(--muted)}
+#medicalPanel .medical-body{padding:12px var(--pad);overflow:auto;min-height:0;flex:1;overscroll-behavior:contain}
+#medicalPanel .medical-footer{padding:10px var(--pad) max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#medicalPanel :is(input,textarea,select,button){font:inherit;color:var(--fg);border:1px solid var(--line);background:var(--panel);border-radius:8px;max-width:100%}
+#medicalPanel button{padding:6px 10px;min-height:36px;cursor:pointer}
+#medicalPanel button:disabled{opacity:.55;cursor:default}
+#medicalPanel :is(input:not([type=checkbox]),textarea,select){padding:8px;width:100%}
+#medicalPanel textarea{resize:vertical;min-height:56px;display:block}
+#medicalPanel label{display:block;margin:7px 0}
+#medicalPanel details{border-top:1px solid var(--line);padding:9px 0}
+#medicalPanel summary{cursor:pointer;font-weight:600;min-height:27px}
+#medicalPanel .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+#medicalPanel .primary{background:var(--accent);color:var(--ui-on-accent,#fff);border-color:transparent;font-weight:650}
+#medicalPanel article{border-inline-start:3px solid var(--accent);padding:0 10px;margin:14px 0;overflow-wrap:anywhere}
+#medicalPanel .answer,#medicalPanel pre,#medicalPanel blockquote{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+#medicalPanel pre{font-size:12px;background:var(--chip);padding:9px;max-height:250px;overflow:auto}
+#medicalPanel .grip{position:absolute;left:-7px;top:15%;bottom:15%;width:14px;cursor:ew-resize;touch-action:none}
+#medicalPanel .grip:focus-visible{outline:2px solid var(--accent)}
+#medicalStatus{min-height:1.5em;color:var(--muted)}
+@media(max-width:850px){
+  body.tutor-open>.app{margin-inline-end:0;margin-bottom:var(--tutor-height,46dvh)}
+  #medicalPanel{inset:auto 0 0;width:100%;height:var(--tutor-height,46dvh);border-inline-start:0;border-top:1px solid var(--line)}
+  #medicalPanel header{padding:8px 14px}#medicalPanel h2{font-size:18px}
+  #medicalPanel .grip{left:15%;right:15%;width:auto;top:-7px;height:14px;bottom:auto;cursor:ns-resize}
+  #medicalPanel .medical-body{padding:6px 14px}#medicalPanel textarea{min-height:40px}
+}

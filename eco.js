@@ -1420,13 +1420,16 @@ function avvia() {
     }
     mx.lineCap='butt';
   }
+  function etichettaVisibile(u,d) {
+    if (!P || !sangue || !W || !H) return false;
+    const mx=Math.floor((ox+u*S)*pm.width/W), my=Math.floor((oy+d*S)*pm.height/H);
+    return mx>=0 && my>=0 && mx<pm.width && my<pm.height && !!sangue[my*pm.width+mx] && sezioni.visibile(u,d,P,MEZZO,coste && ombre);
+  }
   function scritte(c, px) {
     cx.font = '700 ' + Math.round(px * 1.05) + 'px system-ui,-apple-system,sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
     for (const [t, u, d] of posEt) {
       const x=ox+u*S, y=oy+d*S;
-      const mx=Math.floor(x*pm.width/W),my=Math.floor(y*pm.height/H),pixel=my*pm.width+mx;
-      if(mx<0||my<0||mx>=pm.width||my>=pm.height||!sangue[pixel])continue;
-      if (!sezioni.visibile(u,d,P,MEZZO,coste && ombre)) continue;
+      if (!etichettaVisibile(u,d)) continue;
       cx.lineWidth = 3; cx.strokeStyle = 'rgba(0,0,0,.8)'; cx.strokeText(t, x, y); cx.fillStyle = '#ffd95e'; cx.fillText(t, x, y);
     }
   }
@@ -1867,6 +1870,7 @@ function avvia() {
     $('#ecoGate').value=gate; $('#ecoGateV').textContent=gate.toFixed(1)+' cm';
     azzeraMM();
   }
+  function segnaliPW() { return gate*G.Tr.cm>P.prof ? [] : tdi ? campioneTessuto() : root.EcoPW.campiona(getti(),P.o,lineaDir(),gate*G.Tr.cm,.3*G.Tr.cm); }
   function campionaCW(dt) {
     const r = mm.getBoundingClientRect(), dpr = Math.min(root.devicePixelRatio || 1, 1.5), w = Math.max(60, Math.round(r.width * dpr)), h = Math.max(40, Math.round(r.height * dpr));
     if (mm.width !== w || mm.height !== h) { mm.width = w; mm.height = h; azzeraMM(); }
@@ -1874,7 +1878,7 @@ function avvia() {
       mmAcc+=dt*w/3; const dx=Math.min(w,Math.floor(mmAcc)); if(dx<1)return; mmAcc-=dx;
       mmx.drawImage(mm,-dx,0);mmx.fillStyle='#000';mmx.fillRect(w-dx,0,dx,h);
       mmx.fillStyle='#547586';mmx.fillRect(w-dx,h/2,dx,1);
-      const segnali=gate*G.Tr.cm>P.prof ? [] : tdi ? campioneTessuto() : root.EcoPW.campiona(getti(),P.o,lineaDir(),gate*G.Tr.cm,.3*G.Tr.cm);
+      const segnali=segnaliPW();
       for(const v of segnali) {
         const y=h/2-root.EcoPW.alias(v,nyquist)*.46*h/nyquist;
         mmx.fillStyle='#e4ebef';mmx.fillRect(w-dx,y-1,dx,2);
@@ -2185,7 +2189,32 @@ function avvia() {
     if (!casoAvviato || sporcoP || !P || !bersP || !allineata) return null;
     disegna(); return $('#ecoTela').toDataURL('image/jpeg', .9);
   }
-  root.ISO_ECO = { avviaCaso, acquisisciCaso, visibilitaCaso: on => { if (casoAvviato) mostra(on); }, _masc: masc, _color:()=>lastColorLayer, _fase: f => { fase = f; },
+  function contestoTutor() {
+    if (!G || !P || sporcoP) return { pronto:false, vistaBersaglio:idVista };
+    const v = VISTE.find(x => x.id===idVista);
+    const quad = QUADRI.find(x => x.id===idQuadro);
+    const valvola = doppler && !pw ? valvolaSullaLinea() : null;
+    const asseFlusso = valvola ? Math.abs(dot(flusso(valvola),lineaDir())) : null;
+    const cw = valvola ? [1,-1].map(dir => {
+      const m = misureCW(valvola.nome,lesione,dir), vmax = m.vmax*asseFlusso;
+      return m.vmax < .05 ? null : {valvola:valvola.nome,verso:dir===1?'anterogrado':'rigurgito',vmaxMs:vmax,
+        piccoMmHg:4*vmax*vmax,medioMmHg:dir===1 && lesione?.tipo==='stenosi' && lesione.valv===valvola.nome ? m.medio*asseFlusso**2 : null};
+    }).filter(Boolean) : null;
+    return { pronto:true, idQuadro, quadro:quad?.nome, lesione:lesione && {id:lesione.id,nome:lesione.nome,grado},
+      frequenza:fc, vistaBersaglio:v.id, nomeBersaglio:v.nome, finestra:FINESTRE.find(f=>f[1].includes(v.id))?.[0],
+      vistaOttenuta:allineata?v.nome:null, allineata, angoliGradi:{rotazione:rot,ventaglio:fan,bascula:incl},
+      piano:{contattoCm:P.o.map(n=>n/G.Tr.cm), marker:[...P.u], fascio:[...P.d], normale:[...P.n],profonditaCm:P.prof/G.Tr.cm},
+      guida:[$('#ecoGuida b')?.textContent,$('#ecoGuida span')?.textContent].filter(Boolean).join('. '),
+      repereIdeale:v.sonda, fase, struttureVisibili:posEt.filter(([,u,d])=>etichettaVisibile(u,d)).map(e=>e[0]),
+      strutturaSelezionata:consoleEco.highlight(), color:colore?{...colorSettings}:null, mMode:mmodo, doppler:pw?(tdi?'TDI':'PW'):doppler?'CW':null,
+      cw, pw:pw?{gateCm:gate,nyquistMs:nyquist,velocitaMs:segnaliPW()}:null,
+      calibriCm:misure.filter(m=>m[1]).map(([a,b])=>Math.hypot(a[0]-b[0],a[1]-b[1])), simpson:simpson.misure(),
+      lezione:{meccanismo:lesione?.testo || quad?.testo, attesoInVistaIdeale:v.vedi} };
+  }
+  root.ISO_ECO = { schedaTutor(nome){
+    const voce=[...VALVULOPATIE,...QUADRI].find(v=>v.nome.toLocaleLowerCase('it')===String(nome).toLocaleLowerCase('it'));
+    return voce?{nome:voce.nome,descrizione:voce.testo,criteri:voce.criteri,fonte:voce.fonte}:null;
+  }, contestoTutor, avviaCaso, acquisisciCaso, visibilitaCaso: on => { if (casoAvviato) mostra(on); }, _masc: masc, _color:()=>lastColorLayer, _fase: f => { fase = f; },
     // Audit puntuale nella maschera prima di grana e riflessioni speculari.
     _materiale(x,y){
       const u=Math.floor(x*pm.width),v=Math.floor(y*pm.height);

@@ -43,8 +43,12 @@
   function collega(panel,api){
     const $=q=>panel.querySelector(q), selezione=$('#ecoSimScelta'), info=$('#ecoSimStato'), risultato=$('#ecoSimRis');
     let record={},draft=null, avviso='', caso='';
-    function aggiorna() {
+    function misure() {
       const d=volume(record['a4c-d'],record['a2c-d']), s=volume(record['a4c-s'],record['a2c-s']);
+      return { vtdMl:d, vtsMl:s, fePercento:d>0 && s!==null && s<d ? 100*(1-s/d):null };
+    }
+    function aggiorna() {
+      const {vtdMl:d,vtsMl:s}=misure();
       risultato.textContent=Object.entries(record).map(([k,v])=>k.toUpperCase()+' '+v.area.toFixed(1)+' cm²').join(' · ')+
         (d!==null?' · VTD '+d.toFixed(1)+' mL':'')+(s!==null?' · VTS '+s.toFixed(1)+' mL':'')+
         (d>0 && s!==null?(s<d?' · FE '+Math.round(100*(1-s/d))+'%':' · Controlla le fasi: VTS ≥ VTD'):'');
@@ -70,6 +74,7 @@
     };
     $('#ecoSimCancella').onclick=()=>{record={};draft=null;avviso='';aggiorna();};
     return {
+      misure,
       punto(p){verifica();if(!draft)return false;draft.punti.push(p);avviso='';aggiorna();return true;},
       attivo(){verifica();return !!draft;},
       disegna(ctx,px){verifica();if(!draft?.punti.length)return;

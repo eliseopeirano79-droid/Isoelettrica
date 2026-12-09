@@ -43,11 +43,13 @@ function segnale(id,fc,frequenza) {
 function crea(host,app,esci) {
   const $=s=>host.querySelector(s);
   let id=null,c=null,pagina='',mappa={},attivo='V1',pos=foci.punta.slice(0,2),ctx=null,gain=null,registrato=false,eco=false,timer=0,visibile=true,monitor=null;
+  let intervalliAcquisiti=null, ecoAcquisita=null, ultimoAscolto=null;
   const btn=(azione,testo)=>'<button type="button" class="btn" data-azione="'+azione+'">'+testo+'</button>';
   const punto=(el,p)=>{el.style.left=p[0]/840*100+'%';el.style.top=p[1]/700*100+'%';};
   const annuncia=t=>{$('[role=status]').textContent=t;};
   function spegni(){if(ctx){ctx.close().catch(()=>{});ctx=null;gain=null;}cancelAnimationFrame(timer);timer=0;}
   function paginaBase(k){
+    if(pagina==='ascolto' && ctx)ultimoAscolto=leggiAscolto();
     spegni(); monitor=null; pagina=k;
     host.innerHTML='<button type="button" class="btn" data-azione="esci">← Casi clinici</button><h2>'+c.titolo+'</h2><p>'+c.storia+'</p>'+
       '<div class="amb-tabs" aria-label="Esami">'+[['ascolto','Auscultazione'],['ecg','ECG'],['eco','Ecocardiografia'],['referto','Conclusione']].map(([v,t])=>'<button type="button" class="btn" data-tab="'+v+'" aria-pressed="'+(v===k)+'">'+t+'</button>').join('')+'</div><section class="amb-esame"></section><p class="amb-msg" role="status" aria-live="polite"></p>';
@@ -114,7 +116,7 @@ function crea(host,app,esci) {
     const cv=carta.querySelectorAll('canvas'),sc=app.byId[c.ecg];if(!monitor)monitor=new app.Monitor(cv[0],cv[1],{});
     const st=new app.Stream(app.configura(sc,Object.assign(app.defaultParams(sc),{hr:c.fc})),71);
     monitor.setStream(st,false);
-    function fine(){monitor.t=9999;monitor.redrawAll();registrato=true;timer=0;annuncia('ECG acquisito · 12 derivazioni · 10 s · 25 mm/s · 10 mm/mV.');}
+    function fine(){monitor.t=9999;monitor.redrawAll();registrato=true;intervalliAcquisiti=root.IsoEcgMeasures.read(st,monitor.t);timer=0;annuncia('ECG acquisito · 12 derivazioni · 10 s · 25 mm/s · 10 mm/mV.');}
     if(!anima){fine();return;}annuncia('Registrazione in corso…');
     const inizio=performance.now();function frame(ora){if(ora-inizio>=10000){fine();return;}monitor.t=Math.max(0,ora-inizio);monitor.draw();timer=requestAnimationFrame(frame);}timer=requestAnimationFrame(frame);
   }
@@ -129,7 +131,7 @@ function crea(host,app,esci) {
   host.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
     if(b.dataset.tab){paginaBase(b.dataset.tab);return;}if(b.dataset.el){attivo=b.dataset.el;seleziona();return;}if(b.dataset.sede){colloca(b.dataset.sede);return;}
     const a=b.dataset.azione;if(a==='audio')audio();if(a==='controlla')controlla();if(a==='registra')traccia(true);
-    if(a==='acquisisci'){const f=$('iframe'),es=f.contentWindow.ISO_ECO,im=es&&es.acquisisciCaso();if(!im){annuncia('Acquisizione sospesa. Controlla l’allineamento e la guida sulla sonda.');return;}eco=im;$('.amb-fermo').src=im;$('.amb-fermo').hidden=false;annuncia('Fotogramma acquisito in asse.');}
+    if(a==='acquisisci'){const f=$('iframe'),es=f.contentWindow.ISO_ECO,im=es&&es.acquisisciCaso();if(!im){annuncia('Acquisizione sospesa. Controlla l’allineamento e la guida sulla sonda.');return;}ecoAcquisita=es.contestoTutor?.() || null;eco=im;$('.amb-fermo').src=im;$('.amb-fermo').hidden=false;annuncia('Fotogramma acquisito in asse.');}
     if(a==='esci'){chiudi();esci();}
     if(a==='dx-sa'||a==='dx-im')$('.amb-esito').textContent=(a==='dx-'+id?'Corretto. ':'Rivedi i reperti. ')+c.sintesi;
   });
@@ -138,7 +140,17 @@ function crea(host,app,esci) {
   root.addEventListener('resize',()=>{if(visibile&&id&&pagina==='ecg'&&monitor)monitor.layout();});
   function sospendi(){spegni();if(pagina==='ascolto'&&$('[data-azione=audio]'))$('[data-azione=audio]').textContent='Attiva audio';if(pagina==='ecg'&&!registrato&&$('.amb-carta')){$('.amb-carta').hidden=true;annuncia('Riprendi quando sei pronto per acquisire.');}if(pagina==='eco')visibilitaEco(false);}
   document.addEventListener('visibilitychange',()=>{if(!id)return;if(document.hidden)sospendi();else if(visibile&&pagina==='eco')visibilitaEco(true);});
-  return {apri(k){if(!casi[k])return;id=k;c=casi[k];mappa={};Object.keys(punti).forEach(k=>delete punti[k]);attivo='V1';eco=false;registrato=false;pos=foci.punta.slice(0,2);host.hidden=false;paginaBase('ascolto');},attivo:()=>!!id,chiudi,vista(on){visibile=on;if(!id)return;if(!on)sospendi();else if(pagina==='eco')visibilitaEco(true);}};
+  function leggiAscolto(){
+    const sede=vicino(...pos,foci);
+    return {posizioneTorace:[...pos],reperePiuVicino:foci[sede.id]?.[2],intensitaRelativa:intensita(id,...pos),
+      fase:'sistolica',inviluppo:id==='sa'?'crescendo-decrescendo':'olosistolico'};
+  }
+  return {contestoTutor() {
+    return {sezione:'ambulatorio', titolo:c.titolo, storia:c.storia, esame:pagina, fc:c.fc, ecgAcquisito:registrato,
+      fotogrammaAcquisito:!!eco, ascolto:pagina==='ascolto'?{attivo:!!ctx,...(ctx?leggiAscolto():{posizioneTorace:[...pos]})}:ultimoAscolto,
+      intervalli:registrato?intervalliAcquisiti:null,
+      eco:pagina==='eco'?$('iframe')?.contentWindow?.ISO_ECO?.contestoTutor():ecoAcquisita };
+  },apri(k){if(!casi[k])return;id=k;c=casi[k];pagina='';intervalliAcquisiti=null;ecoAcquisita=null;ultimoAscolto=null;mappa={};Object.keys(punti).forEach(k=>delete punti[k]);attivo='V1';eco=false;registrato=false;pos=foci.punta.slice(0,2);host.hidden=false;paginaBase('ascolto');},attivo:()=>!!id,chiudi,vista(on){visibile=on;if(!id)return;if(!on)sospendi();else if(pagina==='eco')visibilitaEco(true);}};
 }
 const api={crea,casi,pronti,torace,arti,viste:foci,intensita,segnale,vicino};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.ISO_AMBULATORIO=api;
 })(typeof window==='undefined'?this:window);

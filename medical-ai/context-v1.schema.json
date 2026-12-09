@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:isoelettrica:clinical-context:1",
+  "title": "Contesto didattico di Isoelettrica",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["versione", "modulo", "sessione", "strumenti", "note"],
+  "properties": {
+    "versione": {"const": 1},
+    "modulo": {"enum": ["trace", "theory", "atlas", "cmp", "cor", "anat", "heart", "eco", "quiz", "casi"]},
+    "sessione": {"type": "string", "description": "Ambito della cronologia, rimosso prima dell'inferenza."},
+    "note": {"type": "array", "items": {"type": "string"}},
+    "strumenti": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ecg": {"type":"object","properties":{
+          "quadro":{"$ref":"#/$defs/osservazione"},"ritmo":{"$ref":"#/$defs/osservazione"},
+          "calibrazione":{"$ref":"#/$defs/osservazione"},"ondaT":{"$ref":"#/$defs/osservazione"},
+          "plateauST":{"$ref":"#/$defs/osservazione"},"derivazione":{"$ref":"#/$defs/osservazione"},
+          "intervalli":{"$ref":"#/$defs/intervalli"},"parametriImpostati":{"$ref":"#/$defs/osservazione"},
+          "dispositivo":{"$ref":"#/$defs/osservazione"},"riferimento":{"$ref":"#/$defs/osservazione"}
+        }},
+        "eco": {"type":"object","properties":{
+          "allineata":{"type":"boolean"},"bersaglio":{"$ref":"#/$defs/osservazione"},
+          "proiezioneOttenuta":{"$ref":"#/$defs/osservazione"},"piano":{"$ref":"#/$defs/osservazione"},
+          "guida":{"$ref":"#/$defs/osservazione"},"struttureVisibili":{"$ref":"#/$defs/osservazione"},
+          "cw":{"$ref":"#/$defs/osservazione"},"pw":{"$ref":"#/$defs/osservazione"},
+          "simpson":{"$ref":"#/$defs/osservazione"},"portataVolumetricaTotaleVS":{"$ref":"#/$defs/osservazione"}
+        }},
+        "confronto":{"type":"array","maxItems":2,"items":{"type":"object","required":["lato","intervalli"],"properties":{"intervalli":{"$ref":"#/$defs/intervalli"}}}},
+        "caso":{"$ref":"#/$defs/osservazione"},"coronarie":{"$ref":"#/$defs/osservazione"},
+        "correlatiDidattici":{"$ref":"#/$defs/osservazione"},
+        "quiz":{"type":"object"},"anatomia":{"type":"object"},"argomento":{"type":["string","null"]},
+        "esercizio":{"type":"object"},"emodinamica":{"type":"object","additionalProperties":{"$ref":"#/$defs/osservazione"}}
+      }
+    }
+  },
+  "$defs": {
+    "osservazione": {
+      "type":"object","required":["origine","fonte"],"additionalProperties":false,
+      "properties":{
+        "origine":{"enum":["misurato","simulato","calcolato","didattico","mancante"]},
+        "fonte":{"type":"string"},"valore":{},"unita":{"type":"string"}
+      },
+      "if":{"properties":{"origine":{"const":"mancante"}}},
+      "then":{"not":{"required":["valore"]}},"else":{"required":["valore"]}
+    },
+    "intervalli":{
+      "type":"object","properties":{
+        "stato":{"enum":["attesa","campionato","continuo","simulato"]},"disponibilita":{"const":"mancante"},
+        "hr":{"$ref":"#/$defs/osservazione"},"rr":{"$ref":"#/$defs/osservazione"},
+        "pr":{"$ref":"#/$defs/osservazione"},"qrs":{"$ref":"#/$defs/osservazione"},
+        "qt":{"$ref":"#/$defs/osservazione"},"qtcB":{"$ref":"#/$defs/osservazione"},"qtcF":{"$ref":"#/$defs/osservazione"},
+        "notaPR":{"type":"string"}
+      },"additionalProperties":false
+    }
+  }
+}
