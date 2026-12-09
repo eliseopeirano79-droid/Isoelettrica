@@ -14,6 +14,10 @@ python3 -m http.server 8000
 
 Poi visitare `http://localhost:8000`. Il service worker richiede HTTPS oppure localhost. Una volta installata la shell, simulatore, teoria e quiz generati funzionano offline. Nell'atlante, **Scarica queste immagini per l'uso offline** salva la selezione corrente e mostra quante immagini sono disponibili. I tracciati PTB-XL opzionali vengono conservati dopo la prima apertura online.
 
+## Tutor medico locale
+
+Apri **Tutor medico** nella barra principale per esplorare i dati della simulazione. Puoi installare MedGemma nella PWA o collegarti al runtime locale del Mac. La guida include importazione dei PDF, verifica offline e pipeline di addestramento. [Configurazione e specializzazione](tools/medgemma/README.md)
+
 ## Struttura
 
 | File | Responsabilità |

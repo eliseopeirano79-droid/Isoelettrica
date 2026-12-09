@@ -8,7 +8,7 @@ root = Path(__file__).resolve().parents[1]
 dest = Path(sys.argv[1])
 shell = """<!doctype html><html lang="it"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Isoelettrica · Laboratorio Eco 47.9.2</title><style>
+<title>Isoelettrica · Laboratorio Eco 47.10.0</title><style>
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui}button,select{font:inherit;cursor:pointer;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px}.btn.on{background:var(--accent);color:var(--ui-on-accent)}#v-eco{height:100dvh}a{color:var(--accent)}
 """ + '\n'.join((root/name).read_text() for name in ('atlas-theme.css','ui-surface.css','eco.css')) + '</style><section id="v-eco" class="view on" aria-label="Laboratorio Eco"></section>'
 def inline(source):

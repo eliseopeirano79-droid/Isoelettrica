@@ -1,0 +1,54 @@
+{
+  "seed": 4702,
+  "excluded": 394,
+  "splits": {
+    "train": {
+      "rows": 420,
+      "sha256": "fe0a07f86e1c168427ff5648733b8b12f4af54d47e2d8a89375776942512eefc",
+      "families": [
+        "Arresto cardiaco",
+        "Artefatti e trappole",
+        "Conduzione intraventricolare",
+        "Elettroliti e altro",
+        "Ipertrofie",
+        "Ischemia",
+        "Nodo del seno e scappamenti",
+        "Quadri combinati",
+        "Ritmo sinusale",
+        "Sopraventricolari"
+      ],
+      "tasks": {
+        "calcolo": 195,
+        "strumento": 195,
+        "incertezza": 30
+      }
+    },
+    "validation": {
+      "rows": 48,
+      "sha256": "98c9388635daf8601de268845d8dd4164e073040dfdfdb0f3f892409d828c8f6",
+      "families": [
+        "Blocchi AV",
+        "Stimolazione"
+      ],
+      "tasks": {
+        "calcolo": 21,
+        "incertezza": 6,
+        "strumento": 21
+      }
+    },
+    "test": {
+      "rows": 81,
+      "sha256": "684641a6d556ade372772759b5fd384eb9bcba0fc90216d7440a7901a5916c5f",
+      "families": [
+        "Valvulopatie",
+        "Ventricolari"
+      ],
+      "tasks": {
+        "calcolo": 27,
+        "strumento": 27,
+        "incertezza": 12,
+        "gradiente": 15
+      }
+    }
+  }
+}

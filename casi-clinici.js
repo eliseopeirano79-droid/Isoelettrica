@@ -391,6 +391,15 @@ function avvia() {
       if (on) { if (!C && !(amb && amb.attivo())) { run.hidden = true; home.hidden = false; elenco(); } ultimo = 0; if (!raf) raf = root.requestAnimationFrame(ciclo); root.requestAnimationFrame(misura); }
     },
     tema() { if (mon && attiva) mon.layout(); },
+    contestoTutor() {
+      if (amb?.attivo()) return amb.contestoTutor();
+      if (!C) return {sezione:scheda};
+      if (C.reale) return {sezione:'archivio ECG', campionato:true, acquisito:!!C.rec, intervalli:root.IsoEcgMeasures.read(stream,mon?.t)};
+      const c=C.caso, st=c.stati[C.stato] || {};
+      return {sezione:C.turno?'turno':'guidato', chiave:c.id, passo:C.i+1, titolo:c.titolo, eta:c.paziente?.eta,
+        sesso:c.paziente?.sesso, domanda:c.passi[C.i]?.q, stato:st.txt, pa:st.pa, fc:st.fc, spo2:st.spo2, fr:st.fr,
+        intervalli:root.IsoEcgMeasures.read(stream,mon?.t), decisioni:C.esiti.length};
+    },
     apri, apriReale, turno, frequenza
   };
 }

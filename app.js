@@ -546,7 +546,7 @@ const S = {
   sel: null, noise: store.noise == null ? 0 : store.noise, sesso: store.sesso === 'F' ? 'F' : 'M',
   ectTipo: store.ectTipo === 'pac' ? 'pac' : 'pvc', ectPat: store.ectPat || 'off', view: 'trace', tgl: Object.assign({ orb: true, heart: true, leads: true, anat: false }, store.tgl || {}), opac: store.opac == null ? 1 : store.opac
 };
-let stream = null, curCfg = null, seed = 1;
+let stream = null, curCfg = null, appliedParams = null, seed = 1;
 const mon = new Monitor($('#ecg'), $('#ecgOv'), { onSelect: id => { S.sel = S.sel === id ? null : id; mon.setSelected(S.sel); scene.selectLead(S.sel); $$('#p-card .chip').forEach(c => c.classList.toggle('on', c.dataset.l === S.sel)); } });
 mon.mode = S.mode; mon.speed = S.speed; mon.gain = S.gain;
 function sceneNotice(el, message) {
@@ -600,7 +600,7 @@ function aggiornaEctUI() {
   if (sel) { sel.disabled = !ok; sel.title = ok ? 'Fa comparire le extrasistoli in modo continuo secondo uno schema' : 'Lo schema di ripetizione vale solo sui ritmi a base sinusale'; }
 }
 function buildStream(sc, p, keepTime) {
-  cancelCaseActions();
+  cancelCaseActions(); appliedParams = {...p};
   curCfg = window.IsoConduction?IsoConduction.configure(sc.id,sc.build(p),p):sc.build(p); curCfg.noise = S.noise; curCfg.t0 = keepTime ? mon.t : 0;
   applicaEctopia(curCfg);
   devicePacing(sc, curCfg);
@@ -734,13 +734,13 @@ function defAfter(esito) {
 }
 function defCambia(cfg, ritardo) {
   if (!stream || typeof stream.cambiaRitmo !== 'function') return;
-  cfg.noise = S.noise; stream.cambiaRitmo(cfg, mon.t + (ritardo || 250));
+  appliedParams = null; cfg.noise = S.noise; stream.cambiaRitmo(cfg, mon.t + (ritardo || 250));
   curCfg = cfg; scene.setScenario(cfg); aggiornaEctUI();
 }
 function defColpo(dopo, attesa) {
   if (!stream || typeof stream.scarica !== 'function') return;
   stream.scarica(mon.t + 220, dopo, attesa);
-  if (dopo) { curCfg = dopo; scene.setScenario(dopo); aggiornaEctUI(); }
+  if (dopo) { appliedParams = null; curCfg = dopo; scene.setScenario(dopo); aggiornaEctUI(); }
 }
 function defTick() {
   if (!DEF.sc) return;
@@ -784,7 +784,7 @@ function loadScenario(id, keepTime, snapshot) {
   $('#scTitle').textContent = sc.name; $('#scCat').textContent = sc.cat;
   $$('#libList .item').forEach(b => { const selected = b.dataset.id === id; b.classList.toggle('on', selected); if (selected && b.closest('details')) b.closest('details').open = true; });
   if (snapshot) {
-    cancelCaseActions(); curCfg = cloneCase(snapshot.cfg);
+    cancelCaseActions(); appliedParams = null; curCfg = cloneCase(snapshot.cfg);
     S.noise = curCfg.noise;
     S.ectPat = curCfg.ectopy && curCfg.ectopy.pattern || 'off';
     if (curCfg.ectopy) S.ectTipo = curCfg.ectopy.type;
@@ -1370,37 +1370,19 @@ $('#hOpac').addEventListener('input', e => { S.opac = +e.target.value / 100; sce
 
 /* misure dal tracciato */
 function measure(st, t) {
-  if (st.cfg.mode === 'sampled') {
-    const B = st.battiti || [];
-    if (B.length < 2) return '<span>Tracciato reale digitalizzato</span>';
-    const rr = (B[B.length-1] - B[0]) / (B.length - 1);
-    return '<span>FC stimata <b>' + fmt(60000/rr) + '/min</b></span><span>RR medio <b>' + fmt(rr) + ' ms</b></span>' +
-      '<span>' + B.length + ' picchi rilevati nel segmento; verifica sul tracciato</span>' +
+  const m = window.IsoEcgMeasures.read(st, t);
+  if (m.state === 'campionato') {
+    if (m.peaks < 2) return '<span>Tracciato reale digitalizzato</span>';
+    return '<span>FC stimata <b>' + fmt(m.hr) + '/min</b></span><span>RR medio <b>' + fmt(m.rr) + ' ms</b></span>' +
+      '<span>' + m.peaks + ' picchi rilevati nel segmento; verifica sul tracciato</span>' +
       '<span class="note">Usa il compasso per PR, QRS e QT: su un tracciato reale si misurano, non si leggono da un modello</span>';
   }
-  const cont = st.cfg.mode === 'continuous';
-  if (cont) return '<span>Nessun QRS riconoscibile: le misure non sono applicabili</span>';
-  const Vs = st.ev.filter(e => e.kind === 'V' && e.t <= t);
-  if (Vs.length < 2) return '<span>Misure in corso…</span>';
-  const a = Vs[Vs.length - 2], b = Vs[Vs.length - 1];
-  const rr = b.t - a.t, fc = 60000 / rr;
-  const narrowOrigin = b.meta.type === 'conducted' || b.meta.type === 'escape-j';
-  // ultimo battito "di base" per PR, QRS e QT
-  const base = Vs.slice().reverse().find(e => e.meta.paced || e.meta.type === 'conducted' || e.meta.type === 'escape-j' || e.meta.type === 'escape-v' || e.meta.type === 'vt') || b;
-  const prevBase = Vs.slice(0, Vs.indexOf(base)).reverse().find(e => e.meta.type === base.meta.type);
-  const rrB = prevBase ? base.t - prevBase.t : rr;
-  let pr = '—';
-  if (base.meta.type === 'conducted' && st.cfg.atrial !== 'af' && st.cfg.atrial !== 'flutter' && st.cfg.mode !== 'svt') {
-    const A = st.ev.filter(e => e.kind === 'A' && e.t < base.t && base.t - e.t < 450 && !e.meta.blocked && e.meta.type !== 'retro').slice(-1)[0];
-    if (A) pr = fmt(base.t - A.t) + ' ms';
-  } else if (base.meta.type === 'paced-crt') pr = 'stimolato';
-  else if (base.meta.paced || st.cfg.mode === 'vt' || st.cfg.av === 'III') pr = 'dissociato';
-  const irr = st.cfg.atrial === 'af' ? ' (RR variabile)' : '';
-  let s = '<span>FC <b>' + fmt(fc) + '/min</b>' + irr + '</span><span>RR <b>' + fmt(rr) + ' ms</b></span><span>PR <b>' + pr + '</b></span><span>QRS <b>' + fmt(base.meta.w) + ' ms</b></span>';
-  if (base.meta.type !== 'vt') {
-    const qt = base.meta.qt, qtcB = qt / Math.sqrt(rrB / 1000), qtcF = qt / Math.cbrt(rrB / 1000);
-    s += '<span>QT <b>' + fmt(qt) + ' ms</b></span><span>QTc Bazett <b>' + fmt(qtcB) + ' ms</b></span><span>QTc Fridericia <b>' + fmt(qtcF) + ' ms</b></span>';
-  }
+  if (m.state === 'continuo') return '<span>Nessun QRS riconoscibile: le misure non sono applicabili</span>';
+  if (m.state === 'attesa') return '<span>Misure in corso…</span>';
+  const pr = m.pr == null ? (m.prNote || '—') : fmt(m.pr) + ' ms';
+  const irr = m.irregular ? ' (RR variabile)' : '';
+  let s = '<span>FC <b>' + fmt(m.hr) + '/min</b>' + irr + '</span><span>RR <b>' + fmt(m.rr) + ' ms</b></span><span>PR <b>' + pr + '</b></span><span>QRS <b>' + fmt(m.qrs) + ' ms</b></span>';
+  if (m.qt != null) s += '<span>QT <b>' + fmt(m.qt) + ' ms</b></span><span>QTc Bazett <b>' + fmt(m.qtcB) + ' ms</b></span><span>QTc Fridericia <b>' + fmt(m.qtcF) + ' ms</b></span>';
   return s;
 }
 
@@ -2046,6 +2028,26 @@ function loop(now) {
 /* Interfaccia minima per i moduli separati (Casi clinici): sola lettura di
    scenari e monitor, nessuna modifica al motore o ai dati. */
 window.ISO_APP = { Monitor, Stream, Sampled, byId, defaultParams, esc, configura: (sc, p) => { const cfg = window.IsoConduction ? IsoConduction.configure(sc.id, sc.build(p), p) : sc.build(p); cfg.noise = 0; return cfg; } };
+// Lettura puntuale: nessun avanzamento del tempo, cambio di scenario o accesso alla chiave di risposta del quiz.
+window.ISO_APP.contestoTutor = () => {
+  const view = S.view;
+  if (view === 'trace') {
+    const sc = digCur ? null : byId[S.sc];
+    const misure=window.IsoEcgMeasures.read(stream,mon.t), cfg=digCur?null:stream?.cfg;
+    const vettore=v=>v && Number.isFinite(v.amp)?{asseFrontaleGradi:v.a,elevazioneGradi:v.g,ampiezzaVettoriale:v.amp}:null;
+    return { view, id: digCur || sc?.id, nome: sc?.name, strisciaAttiva:ST.on, derivazione: ST.on ? ST.lead : S.sel,
+      calibrazione:{velocitaMmS:S.speed,guadagnoMmMv:S.gain},
+      ondaT:cfg?{forma:cfg.tShape,vettore:vettore(cfg.T)}:null,plateauST:vettore(cfg?.st),
+      intervalli: misure, ritmo: digCur ? null : (stream?.cfg?.mode || misure.beat),
+      atriale: digCur ? null : stream?.cfg?.atrial, parametri: sc && appliedParams && sc.params.filter(q => ['axis','st','axP','axT'].includes(q.k)).map(q => ({nome:q.label, valore:appliedParams[q.k], unita:q.unit})),
+      dispositivo: digCur ? null : DEVICE.type, scheda: sc?.card, derivazioni: sc?.look };
+  }
+  if (view === 'cmp') return {view, confronti:['A','B'].map(k => ({lato:k, nome:byId[CMP[k].sel]?.name, intervalli:window.IsoEcgMeasures.read(CMP[k].st,CMP[k].mon?.t)}))};
+  if (view === 'quiz') return {view, esercizio:Q.mode, domanda:Q.mode==='gen'?Q.seed:Q.cur?.atl?.id, concluso:Q.done, intervalli:Q.done && Q.mode!=='atlas' ? window.IsoEcgMeasures.read(Q.stream,qmon.t) : null};
+  if (view === 'theory') return {view, argomento:THEORY.find(c => c.id===theoryId)?.title};
+  if (view === 'atlas') return {view, argomento:!$('#lbox').hidden ? $('#lbTitle')?.textContent : null};
+  return {view};
+};
 window.ISO_OPEN = (id, params) => { if (!byId[id]) return; if (params) store.params[id] = Object.assign(defaultParams(byId[id]), params); showView('trace'); loadScenario(id, false); };
 renderLib('');
 setPlaying(S.playing);
@@ -2174,7 +2176,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !(loc
     cr.textContent = 'Controllo aggiornamenti…';
     const result = await controllaAggiornamenti(true);
     const messages = { ready: 'Aggiornamento disponibile', installing: 'Aggiornamento in download…', checked: 'Controllo completato', offline: 'Controllo non riuscito: verifica la rete', unavailable: 'Servizio aggiornamenti non disponibile' };
-    cr.textContent = 'Isoelettrica · v47.9.2 · ' + (messages[result] || 'Controllo completato');
+    cr.textContent = 'Isoelettrica · v47.10.0 · ' + (messages[result] || 'Controllo completato');
     if (result === 'ready') barraAggiornamento(true);
   });
   if (cr) cr.addEventListener('dblclick', () => {

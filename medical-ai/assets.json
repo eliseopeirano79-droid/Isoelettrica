@@ -1,0 +1,66 @@
+{
+  "litert": [
+    {
+      "local": "vendor/litert-0.20.1/litertlm_wasm_asyncify_internal.js",
+      "url": "https://unpkg.com/@litert-lm/core@0.20.1/wasm/litertlm_wasm_asyncify_internal.js",
+      "size": 306524,
+      "sha256": "449309e90fb8d139be8993f96fe5eae2e95c03f2be4b4b51f3a334045f44a5da"
+    },
+    {
+      "local": "vendor/litert-0.20.1/litertlm_wasm_asyncify_internal.wasm",
+      "url": "https://unpkg.com/@litert-lm/core@0.20.1/wasm/litertlm_wasm_asyncify_internal.wasm",
+      "size": 37967486,
+      "sha256": "d29f44ab0315efd1b770c5edf4370bf6d3fdb0c1416f89874f26f120e684a3ea"
+    },
+    {
+      "local": "vendor/litert-0.20.1/litertlm_wasm_compat_asyncify_internal.js",
+      "url": "https://unpkg.com/@litert-lm/core@0.20.1/wasm/litertlm_wasm_compat_asyncify_internal.js",
+      "size": 306735,
+      "sha256": "10f5538d4f5e9af01616bcd39bef1be8aaaf25aa326f1e64bfc644cdeef43fb5"
+    },
+    {
+      "local": "vendor/litert-0.20.1/litertlm_wasm_compat_asyncify_internal.wasm",
+      "url": "https://unpkg.com/@litert-lm/core@0.20.1/wasm/litertlm_wasm_compat_asyncify_internal.wasm",
+      "size": 37789580,
+      "sha256": "2bdf9cd2326a913fe6282dfd13834271bfc46f1319f3de1601b93b1ed0e3704a"
+    },
+    {
+      "local": "vendor/litert-0.20.1/litertlm_wasm_compat_internal.js",
+      "url": "https://unpkg.com/@litert-lm/core@0.20.1/wasm/litertlm_wasm_compat_internal.js",
+      "size": 299127,
+      "sha256": "47d06e333a480c2e9400b34fbd956a15e81b780e0b5be6193b08aae65cdc3269"
+    },
+    {
+      "local": "vendor/litert-0.20.1/litertlm_wasm_compat_internal.wasm",
+      "url": "https://unpkg.com/@litert-lm/core@0.20.1/wasm/litertlm_wasm_compat_internal.wasm",
+      "size": 24667548,
+      "sha256": "c6f90d8b10a1390fcfa05c7e8286e3bdf5de1b990c3a9b7cb07d74991202339e"
+    },
+    {
+      "local": "vendor/litert-0.20.1/litertlm_wasm_internal.js",
+      "url": "https://unpkg.com/@litert-lm/core@0.20.1/wasm/litertlm_wasm_internal.js",
+      "size": 298887,
+      "sha256": "3e8800a963431fea0367d848d9d45aac0d0391c600e9da7c57a2070c8220eb78"
+    },
+    {
+      "local": "vendor/litert-0.20.1/litertlm_wasm_internal.wasm",
+      "url": "https://unpkg.com/@litert-lm/core@0.20.1/wasm/litertlm_wasm_internal.wasm",
+      "size": 24845396,
+      "sha256": "c51420209693af31554c9220acdba790e4a760c45e547bf8a8d72fa042f658c5"
+    }
+  ],
+  "pdf": [
+    {
+      "local": "vendor/pdf-6.5.438/pdf.min.mjs",
+      "url": "https://unpkg.com/pdfjs-dist@6.5.438/legacy/build/pdf.min.mjs",
+      "size": 537769,
+      "sha256": "522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42"
+    },
+    {
+      "local": "vendor/pdf-6.5.438/pdf.worker.min.mjs",
+      "url": "https://unpkg.com/pdfjs-dist@6.5.438/legacy/build/pdf.worker.min.mjs",
+      "size": 1327591,
+      "sha256": "b4c8353ded0d88d2e2009574a29eb4e0c3ff7e942ecdf51ef5f71566a9667f31"
+    }
+  ]
+}

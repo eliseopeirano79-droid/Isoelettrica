@@ -1,3 +1,5 @@
 node_modules/
 __pycache__/
 *.pyc
+medical-ai/vendor/
+tools/medgemma/runs/

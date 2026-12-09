@@ -521,5 +521,5 @@
     }
     resize(); aggiorna();
   }
-  window.ISO_CORONARIE = { init, resize: () => { resize(); draw(); } };
+  window.ISO_CORONARIE = { contestoTutor:() => ({occlusione:occl, minuti, sede:asse?etichettaPos():null}), init, resize: () => { resize(); draw(); } };
 })();

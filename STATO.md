@@ -15,6 +15,10 @@ Aggiorna questa pagina alla fine di ogni sessione. Stati ammessi: `da fare` · `
 | 09 | Circolazione fetale e transizione neonatale | da fare | — | — |
 | 10 | Revisione clinica e tecnica (ricorrente) | in corso | 2026-09-23 | Revisione tecnica e limiti documentati. Nessuna certificazione indipendente di un cardiologo; verifica iPad non eseguita. |
 
+## Tutor medico locale · 9 dicembre 2026
+
+Il ramo 47.10.0 integra il tutor nelle viste della PWA, con misure provenienti dai simulatori, fonti locali e preparazione del dataset di specializzazione. Ricerca semantica verificata offline su CPU. Restano aperti generazione con il checkpoint autorizzato, prova su iPad/Mac fisici e revisione clinica. [Rapporto e verifica in 30 secondi](reports/2026-12-09-medgemma.md)
+
 ## Laboratorio Eco · 30 novembre 2026
 
 47.9.2 usa un volume anatomico condiviso per pareti e sangue nel B-mode e nel Color. Il controllo dei materiali copre tagli centrali e obliqui nelle 15 finestre. [Verifica e limiti](reports/2026-11-30-eco-47-9-2.md)
@@ -45,6 +49,7 @@ Una riga per sessione, la più recente in alto.
 
 | Data | Prompt (e parte) | Ramo | Commit finale | Esito |
 |------|------------------|------|---------------|-------|
+| 2026-12-09 | Tutor locale e specializzazione MedGemma 2 | feat/medgemma-2-locale | [Report del ramo](reports/2026-12-09-medgemma.md) | In corso. Core, biblioteca, pannello, proxy e pipeline disponibili. Pesi personalizzati e validazione su dispositivi Apple aperti. |
 | 2026-11-21 | Eco e ambulatorio valvolare · v47.7 | release/eco-47-7 | [Report del rilascio](reports/2026-11-21-eco-v47-7.md) | Aggiornamento sul percorso della PWA esistente. Verifiche dei modelli e della cache completate. Prova su iPhone fisico e revisione clinica indipendente aperte. |
 | 2026-11-18 | Casi, guide e laboratorio Eco · v47.0 | v47 (da main e35f7ea) | commit con il report v47 | 12 casi guidati nuovi (27 in tutto, 116 decisioni con fonte), 7 guide, scheda Eco con 9 proiezioni, valvole animate, 5 quadri e localizzatore 3D; 198 test Node + 5 Python; torace Z-Anatomy reale nel localizzatore; coerenza ecografica verificata con misure (scala, setto, finestre fra le coste, ombre costali); comandi dell'ecografo (profondità, guadagno, calibro, M-mode) e collegamenti a esami reali; engine.js e data.js invariati; revisione clinica, prova su iPad reale e pubblicazione da fare |
 | 2026-11-12 | Kit v46.1 e revisione visiva dei pazienti · v46.2 | feat/pazienti-v46-2 → main | commit con questo report | Richiesta esplicita di caricamento e miglioria; coperta drappeggiata adattata alla posa, capelli volumetrici, abiti separati, quattro proporzioni distinte, zoom touch; Turno di guardia e approfondimenti; 176 test Node + 5 Python; 9 hash protetti invariati; rendering offline verificati; WebGL/Safari su iPad reale restano da verificare |
