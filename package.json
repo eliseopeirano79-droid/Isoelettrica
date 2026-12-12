@@ -1,6 +1,6 @@
 {
   "name": "isoelettrica",
-  "version": "47.9.2",
+  "version": "48.0.0",
   "private": true,
   "description": "Simulatore didattico ECG: verifiche del motore e dell'interfaccia",
   "scripts": {

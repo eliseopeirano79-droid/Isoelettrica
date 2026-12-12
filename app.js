@@ -2137,7 +2137,10 @@ function controllaAggiornamenti(forza) {
   }).catch(() => 'offline');
 }
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !(location.hostname==='127.0.0.1' && new URLSearchParams(location.search).has('preview'))) {
+  // La prima presa di controllo non deve interrompere un esame già iniziato.
+  let controllata = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!controllata) { controllata = true; return; }
     if (ricaricando) return; ricaricando = true; location.reload();
   });
   navigator.serviceWorker.addEventListener('message', e => {
@@ -2174,7 +2177,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !(loc
     cr.textContent = 'Controllo aggiornamenti…';
     const result = await controllaAggiornamenti(true);
     const messages = { ready: 'Aggiornamento disponibile', installing: 'Aggiornamento in download…', checked: 'Controllo completato', offline: 'Controllo non riuscito: verifica la rete', unavailable: 'Servizio aggiornamenti non disponibile' };
-    cr.textContent = 'Isoelettrica · v47.9.2 · ' + (messages[result] || 'Controllo completato');
+    cr.textContent = 'Isoelettrica · v48.0.0 · ' + (messages[result] || 'Controllo completato');
     if (result === 'ready') barraAggiornamento(true);
   });
   if (cr) cr.addEventListener('dblclick', () => {

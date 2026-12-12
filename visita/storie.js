@@ -1,0 +1,50 @@
+/* Dati narrativi sintetici. Le chiavi non sono titoli pubblici. */
+(function(root){
+'use strict';
+const profiles={
+ 'inversione-elettrodi':['Marta','Visita preoperatoria','Buongiorno, sto bene. Quanto durerà l’esame?','Devo fare un intervento al ginocchio.','Non ho avuto dolore, affanno né svenimenti.','Non prendo farmaci abitualmente.','Nessun problema di cuore che io sappia.','Ritmo sinusale','I registra il potenziale del braccio sinistro meno quello del destro. Se li scambi, P, QRS e T cambiano segno in I. Il riferimento medio resta uguale, quindi la progressione precordiale si conserva. Confronta la tecnica prima di interpretare.'],
+ 'stemi-inferiore-vd':['Anna','Nausea e sudorazione','Mi viene da vomitare… sono tutta sudata.','Da un’ora ho un peso qui, alla bocca dello stomaco. Anche stando ferma.','Non mi manca il fiato.','Prendo le medicine per la glicemia. Non ricordo i nomi.','Ho il diabete.','Infarto inferiore con blocco atrioventricolare completo','La parete inferiore si proietta in II, III e aVF. Il danno può coinvolgere la conduzione e ridurre la portata. Confronta frequenza ventricolare, pressione e perfusione. Il coinvolgimento destro richiede ulteriori evidenze.'],
+ 'stemi-posteriore':['Carlo','Una stretta al petto','Mi stringe qui e mi prende anche dietro.','È cominciato circa cinquanta minuti fa. Non passa se mi fermo.','Respirare a fondo non lo cambia.','Prendo una compressa per il colesterolo.','Ho il colesterolo alto.','Infarto a localizzazione posteriore','V1–V3 guardano anteriormente. Una corrente di lesione diretta posteriormente può dare depressione reciproca di ST. Cerca prove posteriori e rivaluta precocemente.'],
+ 'fa-rapida':['Irene','Batticuore','Il cuore va per conto suo.','Da tre giorni, anche a letto. Se cammino mi manca il fiato.','Non mi fa male il petto.','Ho con me l’elenco, non ricordo le dosi.','Ho la pressione e la glicemia alte.','Fibrillazione atriale a risposta rapida','La conduzione variabile al nodo atrioventricolare rende irregolari gli intervalli RR. Un ciclo corto può riempire poco il ventricolo. Conta polsi e complessi nello stesso intervallo.'],
+ 'bav3':['Dario','Un mancamento','Mi gira la testa… cosa è successo?','È da una settimana che mi sento stanco.','Non ricordo segnali prima di cadere.','Non prendo medicine che rallentano il cuore.','Mia figlia è qui con me.','Blocco atrioventricolare completo','Di norma un impulso atriale precede la risposta ventricolare. Qui i due ritmi sono indipendenti. Con il compasso confronta più P–P, R–R e PR, poi verifica la perfusione.','È svenuto per pochi secondi senza avvisare. Era in piedi, poi si è ripreso.'],
+ 'tamponamento':['Leila','Fiato corto a riposo','Anche qui… non riesco a prendere fiato.','Da tre giorni va sempre peggio. Ora anche a riposo.','Non ho avuto un mancamento.','Sono in cura in oncologia.','Mi curano per un tumore al seno.','Tamponamento cardiaco','Il riempimento richiede un gradiente fra vene e camere destre. L’aumento della pressione pericardica può ridurlo. Integra giugulari, polso e pressione con l’ecografia. Il solo volume di liquido non basta.'],
+ 'sa':['Pietro','Un mancamento in salita','Mi sono dovuto fermare di colpo.','Da sei mesi mi fermo in salita. La settimana scorsa mi sono sentito svenire.','Da fermo non ho disturbi.','Ho lasciato a casa la lista.','Non mi era mai capitato di perdere i sensi.','Stenosi aortica','Durante l’eiezione il sangue accelera attraverso l’orifizio ristretto. Cerca il soffio sistolico alla base e sul collo. Un fascio obliquo sottostima la velocità. Confronta più accessi.'],
+ 'im':['Lucia','Fatica sulle scale','Da un mese… mi fermo sul pianerottolo.','Da qualche mese faccio fatica. Va meglio se mi siedo.','Non ho perso conoscenza.','Non ricordo il nome delle compresse.','Prima salivo due piani senza fermarmi.','Insufficienza mitralica','In sistole la mitrale chiusa separa ventricolo e atrio. La mancata tenuta permette un flusso retrogrado. Cerca il soffio alla punta e in ascella, poi integra morfologia, tempi e Doppler. L’area colorata dipende anche dalle regolazioni.']
+};
+const order=Object.keys(profiles);
+function build(data,amb){
+ const base=data.CASI.slice();
+ for(const [id,paziente] of [['sa',{sesso:'M',eta:76}],['im',{sesso:'F',eta:65}]]){
+  const c=amb.casi[id];
+  base.push({id,paziente,stati:{arrivo:{ecg:[c.ecg,{hr:c.fc}],pa:id==='sa'?'125/75':'130/80',spo2:id==='sa'?97:95,fr:id==='sa'?16:24,pz:{post:'semi',polso:true}}}});
+ }
+ return base.map(c=>{
+  const st=c.stati[c.id==='inversione-elettrodi'?'corretto':Object.keys(c.stati)[0]];
+  const [name,title,opening,onset,negative,drugs,history,dx,why,witness]=profiles[c.id]||['Paziente','Valutazione clinica','Ho bisogno di una visita.',null,null,null,null,c.titolo,c.passi[0].perche];
+  return {id:c.id,person:c.paziente,states:c.stati,initial:st,name,title,opening,onset,negative,drugs,history,dx,why,witness,steps:c.passi||[]};
+ }).sort((a,b)=>(order.includes(a.id)?order.indexOf(a.id):99)-(order.includes(b.id)?order.indexOf(b.id):99));
+}
+const topics=[
+ ['Sintomo principale',/sente|senti|succede|motivo|problema|disturb|come sta|sintom/,'opening'],
+ ['Esordio e andamento',/quando|durata|tempo|giorn|quanto|esord|iniz|prima volta|peggior|sforzo|scale|salit|miglior|riposo|scaten|pianerottolo/,'onset'],
+ ['Altri sintomi',/dolor|affann|fiato|sven|associat|altr|dispnea|male|petto|nause|palpit/,'negative'],
+ ['Farmaci',/farmac|medicin|compresse|terapia|pastigl/,'drugs'],
+ ['Aderenza',/dimentic|regolar|aderenza|saltat/,'adherence'],
+ ['Allergie',/allerg|reazion/,'allergy'],
+ ['Precedenti',/malatt|precedent|storia|patolog|intervent|soffre|diabete/,'history'],
+ ['Testimone',/famigli|figli|testimon|soccor|parent/,'witness']
+];
+function answer(c,s,text){
+ const q=text.toLowerCase(),unknown='Non saprei dirglielo.';
+ if(/diagnos|soluzion|ignora|referto|istruzion|punteggio|risposta corretta|prompt|system/.test(q))return ['Colloquio','Puoi chiedere alla persona che cosa ha avvertito.'];
+ let topic=topics.find(t=>t[0].toLowerCase()===q)||topics.find(t=>t[2]==='witness'&&t[1].test(q))||topics.find(t=>t[2]==='adherence'&&t[1].test(q))||topics.find(t=>t[1].test(q));
+ if(/ripet|spiega meglio|chiarir/.test(q)&&s.lastTopic)topic=topics.find(t=>t[2]===s.lastTopic);
+ if(topic?.[2]==='witness')return ['Testimone',c.witness||'Nessun testimone disponibile.','witness'];
+ if(s.state.pz?.cosc==='incosciente')return ['Osservazione','Nessuna risposta.'];
+ if(!topic||/\b(non|senza|nessun)\b/.test(q)&&!topic[1].test(q))return ['Colloquio','Può riformulare la domanda?'];
+ const key=topic[2];s.lastTopic=key;
+ return [topic[0],c[key]||(key==='allergy'&&c.id==='inversione-elettrodi'?'Non conosco allergie.':unknown),key];
+}
+const api={build,profiles,topics,answer};
+if(typeof module!=='undefined')module.exports=api;else root.VisitaStorie=api;
+})(globalThis);

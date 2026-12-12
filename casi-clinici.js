@@ -93,6 +93,7 @@ function avvia() {
     const fatti = leggi(), chi = p => (p.sesso === 'F' ? 'Donna' : 'Uomo') + ', ' + p.eta + ' anni';
     let h = '<h2>Casi clinici</h2><p class="lead">Un paziente, un tracciato che cambia con le tue scelte. Leggi l’ECG, decidi, somministra: ogni decisione ha una conseguenza e una fonte.</p>' +
       '<p class="casi-avviso">Simulazione didattica. Criteri e dosi dell’adulto seguono le linee guida citate in ogni passaggio; non sostituiscono i protocolli locali né il giudizio clinico. I contenuti non sono stati certificati da un cardiologo.</p>';
+    if (root.ISO_VISITA) h += '<div class="vs-launch"><div><b>Visita interattiva</b><span>Colloquio, esame obiettivo e acquisizioni al letto.</span></div><button id="apriVisita">Scegli una visita →</button></div>';
     h += '<div class="casi-turno"><div><b>Turno di guardia</b><span>Dieci chiamate estratte a caso tra casi e calcoli di dose. Rispondi di seguito: la correzione arriva solo alla fine.' + (fatti._turno ? ' Migliore: ' + fatti._turno.ok + ' su 10.' : '') + '</span></div><button class="btn primary" id="casiTurno">Inizia il turno</button></div>';
     if (amb) h += '<h3>Ambulatorio valvolare</h3><div class="casi-griglia">' + Object.entries(root.ISO_AMBULATORIO.casi).map(([k,c]) => '<button class="caso-card" data-amb="'+k+'"><h3>'+esc(c.titolo)+'</h3><span class="chi">Auscultazione · ECG · ecografia</span></button>').join('') + '</div>';
     const bt = (k, t) => '<button data-s="' + k + '" class="' + (scheda === k ? 'on' : '') + '">' + t + '</button>';
@@ -108,6 +109,7 @@ function avvia() {
       h += '<div class="casi-griglia">' + CASI.map(c => carta(c.id, '<span class="riga"><span class="tag">' + esc(c.tag) + '</span><span>' + c.minuti + ' min</span><span class="livello" aria-label="Difficoltà ' + c.livello + ' su 3">' + [1, 2, 3].map(i => '<i class="' + (i <= c.livello ? 'on' : '') + '"></i>').join('') + '</span></span>', c.titolo, chi(c.paziente) + ' · ' + c.passi.length + ' decisioni', fatti[c.id])).join('') + '</div>';
     }
     home.innerHTML = h;
+    if (home.querySelector("#apriVisita")) $("#apriVisita").onclick = () => root.ISO_VISITA.launch(home);
     home.querySelectorAll('[data-amb]').forEach(b => b.onclick = () => { home.hidden = true; run.hidden = true; amb.apri(b.dataset.amb); vista.scrollTop = 0; });
     home.querySelectorAll('[data-caso]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.caso; if (id[0] === 'r' && scheda === 'reali') apriReale(REALI.CASI[+id.slice(1)]); else apri(id); }));
     home.querySelectorAll('#casiSchede button').forEach(b => b.addEventListener('click', () => { scheda = b.dataset.s; elenco(); }));
@@ -387,6 +389,8 @@ function avvia() {
   return {
     vista(on) {
       attiva = !!on;
+      root.ISO_VISITA?.visibility(on);
+      if (root.ISO_VISITA?.open()) return;
       if (amb) amb.vista(on);
       if (on) { if (!C && !(amb && amb.attivo())) { run.hidden = true; home.hidden = false; elenco(); } ultimo = 0; if (!raf) raf = root.requestAnimationFrame(ciclo); root.requestAnimationFrame(misura); }
     },

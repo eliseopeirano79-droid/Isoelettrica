@@ -9,7 +9,7 @@ const T = root.THREE, ASPETTO = root.ISO_PAZIENTE_ASPETTO;
 const PELLE = { norm: 0xd39a76, pallido: 0xd6bfae, cianosi: 0x9a98b6 };
 const lerp = (a, b, k) => a + (b - a) * k;
 
-function crea(el) {
+function crea(el, opzioni = {}) {
   if (!T || !ASPETTO) return null;
   let renderer;
   try { renderer = new T.WebGLRenderer({ antialias: true, alpha: true }); } catch (e) { return null; }
@@ -195,7 +195,7 @@ function crea(el) {
   function carica() {
     if (!root.fetch) return;
     const src = (root.ISO_PAZIENTE_URL || 'paziente-corpo.bin') + (root.ISO_VERSIONE ? '?v=' + root.ISO_VERSIONE : '');
-    root.fetch(src).then(r => { if (!r.ok) throw Error(r.status); return r.arrayBuffer(); }).then(b => costruisci(leggi(b))).catch(() => { if (api.suErrore) api.suErrore(); });
+    root.fetch(src).then(r => { if (!r.ok) throw Error(r.status); return r.arrayBuffer(); }).then(b => { if (vivo) costruisci(leggi(b)); }).catch(() => { if (api.suErrore) api.suErrore(); });
   }
 
   /* asta con sacca e deflussore fino all'avambraccio sinistro */
@@ -224,7 +224,7 @@ function crea(el) {
     riga(62, 'FC', v.fc == null ? '—' : String(v.fc), '#79f5ab');
     riga(128, 'PA', v.pa || '—', '#ff8fa3');
     riga(194, 'SpO₂', v.spo2 == null ? '—' : v.spo2 + '%', '#7fd4ff');
-    c.fillStyle = '#f0d27a'; c.font = '600 15px system-ui,sans-serif'; c.fillText('FR', 232, 164); c.font = '700 34px system-ui,sans-serif'; c.fillText(String(v.fr || 0), 232, 194);
+    c.fillStyle = '#f0d27a'; c.font = '600 15px system-ui,sans-serif'; c.fillText('FR', 232, 164); c.font = '700 34px system-ui,sans-serif'; c.fillText(String(v.fr ?? '—'), 232, 194);
     tex.needsUpdate = true;
   }
 
@@ -236,6 +236,11 @@ function crea(el) {
 
   function imposta(pz, paz) {
     pz = pz || {}; ultimoPz = pz; ultimoPaz = paz || ultimoPaz;
+    if (opzioni.visita) {
+      elettrodi.forEach(g=>g.visible=!!pz.monitor);
+      asta.visible = gancio.visible = sacca.visible = false;
+      paloM.visible = cassa.visible = !!pz.monitor;
+    }
     st.postT = pz.post === 'supino' ? 0.03 : 0.6;
     st.fr = pz.fr == null ? st.fr : pz.fr; st.polso = pz.polso !== false; st.rcp = !!pz.rcp; st.cosc = pz.cosc || 'vigile'; st.mano = !!pz.mano && st.cosc !== 'incosciente';
     st.cuteT.setHex(PELLE[pz.cute] || PELLE.norm);
@@ -297,7 +302,7 @@ function crea(el) {
       socc.position.copy(sterno); socc.position.y -= comprime * 0.045; socc.rotation.x = post;
     }
     /* deflussore e bolo */
-    if (!flebo.mesh || flebo.fine.distanceToSquared(polsoSx) > 2e-5) { flebo.fine.copy(polsoSx); tendiFlebo(); }
+    if (!opzioni.visita && (!flebo.mesh || flebo.fine.distanceToSquared(polsoSx) > 2e-5)) { flebo.fine.copy(polsoSx); tendiFlebo(); }
     if (flebo.t < 1.6 && flebo.curva) { flebo.t += dt / 1000; const u = Math.min(1, flebo.t / 1.6); flebo.bolo.position.copy(flebo.curva.getPoint(u)); flebo.bolo.scale.setScalar(1 + Math.sin(u * 22) * 0.25); if (u >= 1) flebo.bolo.visible = false; }
     anelli.forEach(a => { a.t += dt / 1000; const u = Math.min(1, a.t / 0.9); a.m.scale.setScalar(0.6 + u * 1.5); a.m.material.opacity = a.t < 0.9 ? (1 - u) * 0.5 : 0; });
     /* Camera ferma a riposo: è lo studente a scegliere l'angolo. */

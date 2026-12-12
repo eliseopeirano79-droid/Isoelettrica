@@ -47,11 +47,27 @@ test('Browser Eco: immagini e gesti sulla sonda nei localizzatori 3D e 2D',{skip
       }
       await api('/url','POST',{url:'http://127.0.0.1:'+port+'/index.html'});
       await js("window.ecoErrors=[];window.addEventListener('error',e=>ecoErrors.push(e.message));window.addEventListener('unhandledrejection',e=>ecoErrors.push(String(e.reason)));document.querySelector('#nav [data-v=eco]').click()");
+      if(mode==='3d' && !process.env.ECO_GESTI){
+        const sezioni=await js("return Array.from(document.querySelectorAll('#nav button[data-v]'),b=>b.dataset.v)");
+        for(const id of sezioni.filter(id=>id!=='eco').concat('eco')){
+          await js("document.querySelector('#nav button[data-v='+arguments[0]+']').click()",id);await frame();
+          assert.deepEqual(await js("return Array.from(document.querySelectorAll('section.view.on'),e=>e.id)"),['v-'+id]);
+        }
+      }
       await wait(()=>js("return document.querySelector('#v-eco').dataset.torace==='1' && !!window.ISO_ECO?.stato().pronto"));
       await js("document.querySelector('#ecoTD').click()");await frame();
       assert.equal(await js('return ISO_ECO.stato().localizzatore'),mode);
       const views=await js("return [...document.querySelectorAll('#ecoViste [data-v]')].map(b=>b.dataset.v)");
       assert.equal(views.length,15);
+      await js("document.querySelector('#ecoMateriali').click()");
+      await frame();
+      assert.equal(await js("return document.querySelector('#ecoMateriali').getAttribute('aria-pressed')"),'true');
+      await js("document.querySelector('#ecoColor').click()");await frame();
+      assert.equal(await js("return document.querySelector('#ecoMateriali').getAttribute('aria-pressed')"),'false');
+      await js("document.querySelector('#ecoColor').click();document.querySelector('#ecoTS').click()");
+      await frame();
+      assert.equal(await js("return document.querySelector('#ecoTS').getAttribute('aria-pressed')"),'true');
+      await js("document.querySelector('#ecoTD').click()");await frame();
       if(mode==='3d') {
         const start=await js('return ISO_ECO._geo().mi');
         await js("document.querySelector('#ecoMappa').click()");await frame();
