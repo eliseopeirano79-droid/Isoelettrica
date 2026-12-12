@@ -15,6 +15,14 @@ Aggiorna questa pagina alla fine di ogni sessione. Stati ammessi: `da fare` · `
 | 09 | Circolazione fetale e transizione neonatale | da fare | — | — |
 | 10 | Revisione clinica e tecnica (ricorrente) | in corso | 2026-09-23 | Revisione tecnica e limiti documentati. Nessuna certificazione indipendente di un cardiologo; verifica iPad non eseguita. |
 
+## Visita interattiva ed Eco · 12 dicembre 2026
+
+**48.1.1 · in corso** sul ramo `feat/visita-interattiva-48`. Dalla 48.0.0 sono stati aggiunti i segnali sintetici posteriori e destri dal dipolo, la revisione del battito al tempo dell’audio, il fonendoscopio sul torace 3D, i controlli di settore e contatto e la verifica dei reperi in ombra. L’adattatore copre 31 visite e 61 stati raggiungibili. Il prototipo della sonda a distanza è stato provato in due finestre locali con orientamenti simulati.
+
+270 test Node e 5 Python superati senza esclusioni. Verificati 15 percorsi di acquisizione Eco, aggiornamenti dalla 48.0.0 e dalla 48.1.0 con correzione offline, tocco in WebKit e penna emulata in Chromium. I test su dispositivi Apple fisici, la connessione WebRTC fra iPhone e iPad, il controllo dei tempi audio su hardware e la revisione clinica indipendente restano aperti. Avvio, cadenza e memoria non raggiungono stabilmente tutti gli obiettivi.
+
+[Avvio, prove e limiti della 48.1.1](reports/2026-12-12-visita-481.md) · [Stesso battito](reports/visita-481/29-sincrono.webp) · [Filmato](reports/visita-481/persone.mp4) · [Matrice delle sezioni](reports/visita-481/sezioni.webp)
+
 ## Visita interattiva · 12 dicembre 2026
 
 **48.0.0 · in corso** sul ramo `feat/visita-interattiva-48`, dalla 47.9.2. In Casi clinici si può aprire la visita preoperatoria, montare dieci elettrodi, registrare e misurare i fogli A/B, correggere sul paziente e rivedere lo stesso segmento. La provenienza del foglio del collega è distinta. Restano accessibili i casi guidati e i progressi precedenti.
@@ -55,6 +63,7 @@ Una riga per sessione, la più recente in alto.
 
 | Data | Prompt (e parte) | Ramo | Commit finale | Esito |
 |------|------------------|------|---------------|-------|
+| 2026-12-12 | Dal contatto al battito · 48.1.1 | feat/visita-interattiva-48 | [Rapporto e collaudo](reports/2026-12-12-visita-481.md) | In corso. Posteriori, auscultazione, sincronismo, Eco e aggiornamento offline verificati per scenari. Restano aperti prestazioni, dispositivi reali, WebRTC e revisione clinica. |
 | 2026-12-12 | Il paziente al centro della simulazione · 48.0.0 | feat/visita-interattiva-48 | [Rapporto e sequenza visiva](reports/2026-12-12-visita-48.md) | In corso. Montaggio e registrazioni, otto percorsi, esame, Eco e revisione verificati per scenari. Restano aperti dispositivi fisici, prestazioni 3D e revisione medica indipendente. |
 | 2026-11-21 | Eco e ambulatorio valvolare · v47.7 | release/eco-47-7 | [Report del rilascio](reports/2026-11-21-eco-v47-7.md) | Aggiornamento sul percorso della PWA esistente. Verifiche dei modelli e della cache completate. Prova su iPhone fisico e revisione clinica indipendente aperte. |
 | 2026-11-18 | Casi, guide e laboratorio Eco · v47.0 | v47 (da main e35f7ea) | commit con il report v47 | 12 casi guidati nuovi (27 in tutto, 116 decisioni con fonte), 7 guide, scheda Eco con 9 proiezioni, valvole animate, 5 quadri e localizzatore 3D; 198 test Node + 5 Python; torace Z-Anatomy reale nel localizzatore; coerenza ecografica verificata con misure (scala, setto, finestre fra le coste, ombre costali); comandi dell'ecografo (profondità, guadagno, calibro, M-mode) e collegamenti a esami reali; engine.js e data.js invariati; revisione clinica, prova su iPad reale e pubblicazione da fare |
