@@ -51,6 +51,34 @@ with sync_playwright() as pw:
             (out/('%02d-%02d.jpg'%(row,j))).write_bytes(data)
         results.append({'view':v,'frames':frames})
         print(v,frames[0]['quality']['ok'],frames[0]['quality']['labels'],frames[0]['quality']['missing'],frames[0]['quality']['short'])
+    # La console deve modificare soltanto l'acquisizione a cuore fermo.
+    p.select_option('#ecoVistaAttiva','a4c')
+    p.locator('#ecoTD').click()
+    p.locator('summary').filter(has_text='Immagine e misure').first.click()
+    p.locator('#ecoCW').click()
+    p.locator('#ecoSettore').press('Home')
+    p.locator('#ecoContatto').press('Home')
+    p.wait_for_timeout(450)
+    def frame():
+        return p.evaluate('ISO_ECO.pratica.frame()')
+    blank=frame()
+    assert blank['pose']['base']['sector']==40 and blank['pose']['base']['contact']==0
+    assert not blank['quality']['ok'] and not blank['samples'] and 'Contatto' in blank['quality']['msg']
+    p.locator('#ecoContatto').press('End')
+    p.wait_for_timeout(450)
+    narrow=frame()
+    p.locator('#ecoSettore').press('End')
+    p.wait_for_timeout(450)
+    full=frame()
+    assert full['pose']['plane']==blank['pose']['plane']==narrow['pose']['plane']
+    assert len({blank['image'],narrow['image'],full['image']})==3
+    assert full['quality']['ok']
+    p.locator('#ecoIndietro').click()
+    p.wait_for_timeout(450)
+    assert frame()['pose']['base']['sector']==40
+    for name,val in [('contatto',blank),('stretto',narrow),('esteso',full)]:
+        (out/(name+'.jpg')).write_bytes(base64.b64decode(val['image'].split(',')[1]))
+    print('Settore, contatto, perdita Doppler e ripristino OK')
     assert not errors,errors
     (out/'matrice.json').write_text(json.dumps(results,ensure_ascii=False,indent=1))
     browser.close()

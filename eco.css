@@ -175,3 +175,10 @@
 .eco-fixed{max-width:min(1000px,94vw);max-height:88dvh;overflow:auto;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:16px}
 .eco-fixed::backdrop{background:#071822a8}.eco-fixed>div{display:flex;flex-wrap:wrap;gap:12px}
 .eco-fixed figure{flex:1;min-width:min(280px,100%);margin:0}.eco-fixed img,.eco-fixed textarea{width:100%}.eco-fixed summary,.eco-fixed button{min-height:44px}
+
+.eco-remote{width:min(440px,93vw);padding:20px;line-height:1.55;background:var(--ui-panel,#18222e);color:var(--ui-text,#fff)}
+.eco-remote [hidden]{display:none!important}
+.eco-remote label{display:grid;gap:6px;margin:12px 0}
+.eco-remote button{padding:9px 13px;border:1px solid currentColor;border-radius:10px;font-size:15px;margin:5px 4px 5px 0;background:var(--ui-control);color:inherit}
+.eco-remote textarea{font-size:16px;box-sizing:border-box}
+.eco-remote strong{display:block;font:600 24px monospace}

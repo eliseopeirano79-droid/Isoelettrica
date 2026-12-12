@@ -65,7 +65,7 @@ function crea(canvas, stato, muovi, iniziaAngoli, trascinaAngoli, relativo) {
     const nelPiano = (asse, lato) => proietta(o.map((v, i) => v + d[i] * asse + u[i] * lato), s.G.Tr, w, h);
     cx.beginPath(); cx.moveTo(q[0], q[1]);
     for (let i = 0; i <= 24; i++) {
-      const a = (i / 24 - 0.5) * Math.PI / 2;
+      const a = (i / 24 - 0.5) * (s.apertura || Math.PI / 2);
       const p = nelPiano(prof * Math.cos(a), prof * Math.sin(a));
       cx.lineTo(p[0], p[1]);
     }

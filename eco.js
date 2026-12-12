@@ -865,9 +865,8 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const GRIGI = { mio: 150, pap: 160, valv: 235, atrio: 170, vaso: 180, cor: 120 };
 const ORDINE = { vaso: 0, atrio: 1, cor: 2, mio: 3, pap: 4, valv: 5 };
-const MEZZO = Math.PI / 4;      // semiapertura del settore: 45°
-
 function avvia() {
+  let MEZZO = Math.PI / 4, contatto=100; // semiapertura in radianti e accoppiamento didattico
   const vista = $('#v-eco'); if (!vista || !root.THREE || !root.THREE.GLTFLoader) return;
   const T = root.THREE, sezioni = root.EcoSezioni;
   const FINESTRE = [['Parasternale', ['plax', 'psax-ao', 'psax-mv', 'psax-pm', 'psax-ap']], ['Apicale', ['a4c', 'a5c', 'a2c', 'a3c']], ['Afflusso ed efflusso destro', ['rv-in','rv-out','rv-focus']], ['Sottocostale', ['sub','sub-vci']], ['Soprasternale',['supra']]];
@@ -896,6 +895,8 @@ function avvia() {
         '<details id="ecoArchivio" class="eco-bmode-avanzati"><summary>Acquisizioni e confronto</summary><button type="button" id="ecoAcquisisci">Acquisisci fotogramma</button><span id="ecoAcqStato" role="status"></span><div id="ecoAcquisizioni"></div></details>' +
         '<p class="eco-aiuto" id="ecoAiuto"></p>' +
         '<div class="eco-ctl">' +
+        '<label>Settore <output id="ecoSettoreV">90°</output><input type="range" id="ecoSettore" min="40" max="90" value="90" step="5"></label>' +
+        '<label>Contatto <output id="ecoContattoV">100%</output><input type="range" id="ecoContatto" min="0" max="100" value="100" step="5"></label>' +
         '<label>Guadagno <output id="ecoGuaV">0</output><input type="range" id="ecoGua" min="-10" max="10" value="0" step="1"></label>' +
         '<label>Frequenza <output id="ecoFcV">70/min</output><input type="range" id="ecoFc" min="40" max="150" value="70" step="1"></label>' +
         '<label>Contrattilità <output id="ecoCoV">normale</output><input type="range" id="ecoCo" min="10" max="120" value="100" step="5"></label>' +
@@ -1234,7 +1235,7 @@ function avvia() {
     cx.save(); settore(cx, 1); cx.clip();
     cx.imageSmoothingEnabled = true;
     if (nuovoBmode && bmode) {
-      const r = bmode.render(masc, { G, P, fase, contr: c, ox: ox * .5, oy: oy * .5, scala: S * .5, gammaDb, gain: guadagno * 2, focus: fuoco, riverbero, tgc: Array.from(tgc), geometryKey: [idVista, idQuadro, coste, lesione && lesione.id, grado] });
+      const r = bmode.render(masc, { G, P, fase, contr: c, ox: ox * .5, oy: oy * .5, scala: S * .5, gammaDb, gain: guadagno * 2, focus: fuoco, riverbero, tgc: Array.from(tgc), geometryKey: [idVista, idQuadro, MEZZO, coste, lesione && lesione.id, grado] });
       cx.drawImage(r.canvas, 0, 0, W, H);
       $('#ecoMotoreStato').textContent = r.motore + (r.motore === 'WebGL2' ? '' : ' · risoluzione ridotta') + (r.mancati > 0 ? ' · inversione non convergente in ' + r.mancati + ' campioni' : '');
     } else {
@@ -1261,10 +1262,13 @@ function avvia() {
     if (colore || consoleEco.mask()) disegnaColore(c);
     if (consoleEco.contours() || consoleEco.highlight() || consoleEco.audit()) contorniDiagnostici(c);
 
+    if(contatto<100){
+      cx.fillStyle='rgba(0,0,0,'+(1-(contatto/100)**1.5)+')';cx.fillRect(0,0,W,H);
+    }
     cx.restore(); cx.globalCompositeOperation = 'source-over';
     if (mmodo && !pausa) campionaMM(dtUltimo);      // prima delle sovrimpressioni: si campiona solo l'immagine
     if (doppler && !pausa) campionaCW(dtUltimo);
-    if(consoleEco.materiali())disegnaMateriali();
+    if(contatto>=35&&consoleEco.materiali())disegnaMateriali();
     disegnaMisure(); simpson.disegna(cx,aPx); if (mmodo || doppler) lineaM();
     /* scala di profondità: una tacca ogni decimo della profondità */
     const px = Math.max(11, Math.round(W / 58)), cmS = G.Tr.cm * S, profCm = P.prof / G.Tr.cm;
@@ -1643,7 +1647,7 @@ function avvia() {
   function inquadra() { if(bersaglio && G && P)bersaglio.fromArray(add(mul(G.Tr.hc,.62),mul(P.o,.38)));const v = idVista; az = v[0] === 'a' ? 0.85 : v === 'sub' ? 0.1 : 0.25; el = v === 'sub' ? -0.05 : 0.22; sporco3d = true; }
   let mappa2d=null, canvasMappa=null;
   function attivaDisegno2d(c) {
-    return root.ISO_ECO_2D ? root.ISO_ECO_2D.crea(c, () => ({ G, P, M, ossa: visibili.scheletro ? scheletroM : [], bersP, fantasma, focus: names[consoleEco.highlight()], modo: $('#ecoManovra').value }), p => { posa = scivola(G.Tr, posa, p); mosso = true; sporcoP = sporco3d = true; }, iniziaAngoli, trascinaAngoli, contattoRelativo) : null;
+    return root.ISO_ECO_2D ? root.ISO_ECO_2D.crea(c, () => ({ G, P, M, apertura:2*MEZZO, ossa: visibili.scheletro ? scheletroM : [], bersP, fantasma, focus: names[consoleEco.highlight()], modo: $('#ecoManovra').value }), p => { posa = scivola(G.Tr, posa, p); mosso = true; sporcoP = sporco3d = true; }, iniziaAngoli, trascinaAngoli, contattoRelativo) : null;
   }
   function aggiornaComandiMappa() {
     const b=$('#ecoMappa');
@@ -1692,7 +1696,9 @@ function avvia() {
     }
     raf = requestAnimationFrame(ciclo);
   }
+  let stopRemote;
   function mostra(on) {
+    if(!on)stopRemote?.();
     attiva = on; if (on) { if (!M && !avvia.caricato) carica(); misura(); sporco3d = true; ultimo = performance.now(); if (!raf) raf = requestAnimationFrame(ciclo); }
     else if (raf) { cancelAnimationFrame(raf); raf = 0; }
   }
@@ -1899,6 +1905,18 @@ function avvia() {
     $('#ecoGate').value=gate; $('#ecoGateV').textContent=gate.toFixed(1)+' cm';
     azzeraMM();
   }
+  function profonditaLibera(){
+    if(contatto<35||Math.abs(mmAng)>MEZZO)return 0;
+    const bin=Math.max(0,Math.min(NB-1,Math.floor((mmAng+MEZZO)*NB/(2*MEZZO))));
+    return coste&&ombre?Math.min(P.prof,ombre[bin]):P.prof;
+  }
+  function campioniDoppler(){
+    const depth=profonditaLibera();
+    if(!doppler||depth<=0)return [];
+    if(!pw)return root.EcoPratica.continuous(getti(),P.o,lineaDir(),depth,.05*G.Tr.cm);
+    if(gate*G.Tr.cm>depth)return [];
+    return tdi?campioneTessuto():root.EcoPW.campiona(getti(),P.o,lineaDir(),gate*G.Tr.cm,.3*G.Tr.cm);
+  }
   function campionaCW(dt) {
     const r = mm.getBoundingClientRect(), dpr = Math.min(root.devicePixelRatio || 1, 1.5), w = Math.max(60, Math.round(r.width * dpr)), h = Math.max(40, Math.round(r.height * dpr));
     if (mm.width !== w || mm.height !== h) { mm.width = w; mm.height = h; azzeraMM(); }
@@ -1906,7 +1924,7 @@ function avvia() {
       mmAcc+=dt*w/3; const dx=Math.min(w,Math.floor(mmAcc)); if(dx<1)return; mmAcc-=dx;
       mmx.drawImage(mm,-dx,0);mmx.fillStyle='#000';mmx.fillRect(w-dx,0,dx,h);
       mmx.fillStyle='#547586';mmx.fillRect(w-dx,h/2,dx,1);
-      const segnali=gate*G.Tr.cm>P.prof ? [] : tdi ? campioneTessuto() : root.EcoPW.campiona(getti(),P.o,lineaDir(),gate*G.Tr.cm,.3*G.Tr.cm);
+      const segnali=campioniDoppler();
       for(const v of segnali) {
         const y=h/2-root.EcoPW.alias(v,nyquist)*.46*h/nyquist;
         mmx.fillStyle='#e4ebef';mmx.fillRect(w-dx,y-1,dx,2);
@@ -1919,7 +1937,7 @@ function avvia() {
     const base = h * 0.5, kv = h * 0.46 / 6;
     mmx.fillStyle = 'rgba(120,200,255,.55)'; mmx.fillRect(w - dx, base, dx, 1);
     if (root.EcoPratica) {
-      for (const vm of root.EcoPratica.continuous(getti(),P.o,lineaDir(),P.prof,.05*G.Tr.cm)) {
+      for (const vm of campioniDoppler()) {
         const y = base - vm * kv, a = 1;
         for (let xx = w - dx; xx < w; xx++) {
           const top = Math.min(base, y), bot = Math.max(base, y), hh = bot - top; if (hh < 1) continue;
@@ -1933,6 +1951,7 @@ function avvia() {
   }
   function testoCW() {
     const el = $('#ecoCWTesto'); if (!el) return;
+    if(!profonditaLibera()){el.textContent='Fascio non disponibile. Verifica contatto e settore.';return;}
     if (bedside) { el.textContent='CW · campionamento lungo il fascio · ±6 m/s';return; }
     if (!cwV) { el.innerHTML = '<b>Doppler continuo</b> Porta la linea tratteggiata attraverso una valvola (tocca l’immagine). Dall’apice il fascio è quasi parallelo ai flussi. Scala ±6 m/s; sopra la linea di base i flussi verso la sonda.'; return; }
     const dl = lineaDir(), nome = { aortica: 'Valvola aortica', mitrale: 'Valvola mitrale', tricuspide: 'Valvola tricuspide', polmonare: 'Valvola polmonare' }[cwV.nome];
@@ -2088,6 +2107,24 @@ function avvia() {
   $('#ecoTD').addEventListener('click', () => fermaFase(0));
   $('#ecoTS').addEventListener('click', () => fermaFase(.34));
   $('#ecoProf').addEventListener('input', e => { profUtente = +e.target.value; $('#ecoProfV').textContent = profUtente + ' cm'; aggiorna(); azzeraMM(); });
+  function ripristinaMacchina(v={}){
+    const value=(x,f,a,b)=>Number.isFinite(x)?Math.max(a,Math.min(x,b)):f;
+    const sector=value(v.sector,90,40,90);MEZZO=sector*Math.PI/360;
+    contatto=value(v.contact,100,0,100);fuoco=value(v.fuoco,10,2,24);gammaDb=value(v.gammaDb,60,40,80);
+    riverbero=v.riverbero!==false;$('#ecoRiverbero').checked=riverbero;
+    for(const [id,n,u] of [['Settore',sector,'°'],['Contatto',contatto,'%'],['Fuoco',fuoco,' cm'],['Db',gammaDb,' dB']]){
+      $('#eco'+id).value=n;$('#eco'+id+'V').textContent=n+u;
+    }
+    vista.querySelectorAll('.ecoTgc').forEach((el,i)=>{tgc[i]=value(v.tgc?.[i],0,-12,12);el.value=tgc[i];});
+    azzeraMM();
+  }
+  $('#ecoSettore').addEventListener('input',e=>{
+    MEZZO=+e.target.value*Math.PI/360;$('#ecoSettoreV').textContent=e.target.value+'°';
+    azzeraMM();sporcoP=true;
+  });
+  $('#ecoContatto').addEventListener('input',e=>{
+    contatto=+e.target.value;$('#ecoContattoV').textContent=contatto+'%';azzeraMM();cwT=0;
+  });
   $('#ecoGua').addEventListener('input', e => { guadagno = +e.target.value; $('#ecoGuaV').textContent = (guadagno > 0 ? '+' : '') + guadagno; });
   $('#ecoCal').addEventListener('click', e => { calibro = !calibro; e.target.classList.toggle('on', calibro); if (calibro) { pausa = true; $('#ecoPausa').textContent = 'Riprendi'; } else misure = []; aiuto(); });
   function pannello() { $('#ecoSchermo').classList.toggle('mmodo', mmodo || doppler); $('#ecoSchermo').classList.toggle('cw', doppler); $('#ecoMMb').classList.toggle('on', mmodo); $('#ecoCW').classList.toggle('on', doppler && !pw); $('#ecoPW').classList.toggle('on',pw); $('#ecoPWComandi').hidden=!pw; W = 0; misura(); azzeraMM(); aiuto(); }
@@ -2150,7 +2187,7 @@ function avvia() {
       fermaFase(f);tela.scrollIntoView({block:'nearest'});return true;
     }
   });
-  function acquisitionPose(){return {idVista,idQuadro,grado,les:lesione?.id || '',posa:{o:[...posa.o],d:[...posa.d],u:[...posa.u],prof:posa.prof},rot,fan,incl,profUtente,fase,fc,contr,coste,guadagno};}
+  function acquisitionPose(){return {idVista,idQuadro,grado,les:lesione?.id || '',posa:{o:[...posa.o],d:[...posa.d],u:[...posa.u],prof:posa.prof},rot,fan,incl,profUtente,fase,fc,contr,coste,guadagno,sector:Math.round(MEZZO*360/Math.PI),contact:contatto,fuoco,gammaDb,tgc:Array.from(tgc),riverbero};}
   const archivio = {
     taglia, ortogonale: p=>orienta3(p,Math.PI/2,0,0), ferma:fermaFase,
     acquisisci() {
@@ -2171,7 +2208,7 @@ function avvia() {
           !['lieve','moderata','severa'].includes(v.grado)) return false;
       idVista=v.idVista; idQuadro=v.idQuadro; grado=v.grado; posiziona(); scegliLesione(v.les);
       posa={...v.posa}; mosso=true; angoli(v.rot,v.fan,v.incl); profUtente=v.profUtente;
-      fc=v.fc;contr=v.contr;guadagno=v.guadagno;coste=v.coste;
+      fc=v.fc;contr=v.contr;guadagno=v.guadagno;coste=v.coste;ripristinaMacchina(v);
       $('#ecoFc').value=fc; $('#ecoFcV').textContent=fc+'/min'; $('#ecoCo').value=contr*100; etichettaContr();
       $('#ecoGua').value=guadagno; $('#ecoGuaV').textContent=guadagno; $('#ecoOssa').classList.toggle('on',coste);
       if(profUtente){$('#ecoProf').value=profUtente;$('#ecoProfV').textContent=profUtente+' cm';}
@@ -2233,7 +2270,7 @@ function avvia() {
     const a=v.base;
     if(!VISTE.some(x=>x.id===a.idVista)||!a.posa||!['o','d','u'].every(k=>Array.isArray(a.posa[k])&&a.posa[k].length===3&&a.posa[k].every(Number.isFinite)))return false;
     idVista=a.idVista;posiziona();posa=structuredClone(a.posa);mosso=true;angoli(a.rot,a.fan,a.incl);
-    profUtente=a.profUtente;guadagno=a.guadagno;coste=a.coste;mmAng=v.line;gate=v.gate;
+    profUtente=a.profUtente;guadagno=a.guadagno;coste=a.coste;mmAng=v.line;gate=v.gate;ripristinaMacchina(a);
     $('#ecoGua').value=guadagno;$('#ecoGuaV').textContent=guadagno;
     $('#ecoOssa').classList.toggle('on',coste);
     $('#ecoProfV').textContent=profUtente?profUtente+' cm':'auto';
@@ -2262,8 +2299,10 @@ function avvia() {
     if(sezione.some(s=>/^Aortic arch/.test(s.nome)&&s.catene.some(ch=>ch.p.length>30&&inside(Array.from(ch.p.slice(0,3)),.1))))labels.push('Arco');
     const signal=!!sangue?.some(x=>x>0)&&sezione.some(s=>s.catene.some(ch=>ch.p.length>30));
     const angle=Math.acos(Math.min(1,Math.abs(dot(P.n,norm(cross(bersP.d,bersP.u))))))*180/Math.PI;
-    const quality=root.EcoPratica.quality({id:idVista,labels,apex:inside(a.apE,.75),annulus:inside(a.mi,.95),angle,signal});
-    if(bedside?.valve){
+    const middle=coste&&ombre?ombre.subarray(NB/3,2*NB/3):null;
+    const obstruction=middle?middle.reduce((n,r)=>n+(r<P.prof*.6?1:0),0)/middle.length:0;
+    const quality=root.EcoPratica.quality({id:idVista,labels,apex:inside(a.apE,.75),annulus:inside(a.mi,.95),angle,signal,rot,fan,incl,contact:contatto,obstruction});
+    if(bedside?.valve&&quality.ok){
       const valve=valvoleAttuali.find(v=>v.nome===bedside.valve);
       if(!valve||!centratoNelSettore(P,valve,MEZZO)){
         quality.ok=false;quality.msg='Anello di interesse escluso o eccentrico.';
@@ -2280,8 +2319,7 @@ function avvia() {
   function frame48(image=true){
     if(!G||!P||!W||!H)return null;
     if(sporcoP){aggiorna();sporcoP=false;disegna();}
-    const samples=!doppler?[]:!pw?root.EcoPratica.continuous(getti(),P.o,lineaDir(),P.prof,.05*G.Tr.cm):
-      tdi?campioneTessuto():root.EcoPW.campiona(getti(),P.o,lineaDir(),gate*G.Tr.cm,.3*G.Tr.cm);
+    const samples=campioniDoppler();
     return {phase:fase,pose:pose48(),quality:evidence(),samples,mode:!doppler?colore?'Color':'B':pw?tdi?'TDI':'PW':'CW',
       image:image?reduced(tela,560):null,spectrum:image&&doppler&&mm.width&&mm.height?reduced(mm,440):null};
   }
@@ -2296,7 +2334,7 @@ function avvia() {
   }
   function open48(options){
     if(!G||!vista.dataset.torace)return false;
-    bedside=options;casoAvviato=true;
+    bedside=options;casoAvviato=true;ripristinaMacchina();
     idVista=options.view||'a4c';grado=options.grade||'moderata';posiziona();
     scegliQuadro(options.effusion?'versamento':'normale');scegliLesione(options.lesion||'');
     fc=options.rate||70;angoli(0,options.offset||0,0);
@@ -2308,6 +2346,10 @@ function avvia() {
     revision++;return true;
   }
   const pratica={pose:pose48,frame:frame48,resume:resume48,open:open48,pair:pair48,
+    orient(r,f,i){
+      if(!attiva||!P||!posa||![r,f,i].every(Number.isFinite))return;
+      angoli((r+540)%360-180,f,i);mosso=true;sporcoP=true;revision++;
+    },
     contact(p){
       if(!P||!G||!posa)return false;
       const t=G.Tr,skin=root.EcoPratica.toAtlas(t,p);
@@ -2320,6 +2362,7 @@ function avvia() {
     play(){pausa=false;$('#ecoPausa').textContent='Pausa';},
     freeze(){fermaFase(fase);},visible:mostra};
   root.EcoPratica?.instrument(vista,pratica);
+  stopRemote=root.EcoRemota?.mount(vista,pratica);
   root.ISO_ECO = { pratica, avviaCaso, acquisisciCaso, visibilitaCaso: on => { if (casoAvviato) mostra(on); }, _masc: masc, _color:()=>lastColorLayer, _fase: f => { fase = f; },
     // Audit puntuale nella maschera prima di grana e riflessioni speculari.
     _materiale(x,y){

@@ -28,13 +28,19 @@ function toAtlas(t,p){
 function toBody(t,o){
  return {x:490+Math.atan2((o[0]-t.x0)/t.a,(o[2]-t.zc)/t.b)*536/Math.PI,y:70+355*(t.giugulo-o[1])/(t.giugulo-t.xifoide)};
 }
-function quality({id,labels,apex,annulus,signal,angle=0}){
+function quality({id,labels,apex,annulus,signal,angle=0,contact=100,obstruction=0,rot=0,fan=0,incl=0}){
  const [needed,hint]=targets[id]||['','Rivedi la sezione.'];
  const missing=needed.split(' ').filter(k=>!labels.includes(k));
  const short=['a4c','a2c'].includes(id)&&(!apex||!annulus);
  const msg=!signal?'Settore senza segnale anatomico utile.':short?'Apice o piano mitralico escluso. Volumetria inaffidabile.':
  missing.length?'Reperi insufficienti · '+missing.join(', '):angle>14?'Piano obliquo rispetto alla proiezione richiesta.':'Reperi geometrici principali presenti. Verifica contorni e ombre.';
- return {ok:!!signal&&!short&&!missing.length&&angle<=14,short,missing,hint,msg,labels};
+ const details={short,missing,labels,angle,obstruction,contact};
+ if(contact<35)return {...details,ok:false,msg:'Contatto insufficiente. Il segnale è attenuato in tutto il settore.',hint:'Riappoggia l’impronta e ripristina il contatto.'};
+ if(obstruction>.6)return {...details,ok:false,msg:'Ombra costale sul centro del settore.',hint:'Scorri verso lo spazio intercostale adiacente.'};
+ let action=hint;
+ const [v,control]=[[fan,'ventaglio'],[incl,'basculamento'],[rot,'rotazione']].sort((a,b)=>Math.abs(b[0])-Math.abs(a[0]))[0];
+ if(angle>5&&Math.abs(v)>4)action='Riduci '+control+' verso '+(v>0?'−':'+')+' e ricontrolla i reperi.';
+ return {...details,ok:!!signal&&!short&&!missing.length&&angle<=14,hint:action,msg};
 }
 function continuous(jets,o,d,max,step){
  // Inviluppo di ogni getto lungo il fascio. Nessuna profondità restituita.
@@ -61,12 +67,12 @@ function instrument(panel,api){
  const previous=make('Posa precedente','ecoIndietro',()=>{if(history.length)api.resume(history.pop());previous.disabled=!history.length;});
  previous.disabled=true;
  function remember(e){
-  if(e.target.closest('#ecoIndietro')||!e.target.closest('#eco3d,#ecoRot,#ecoFan,#ecoInc,#ecoVistaAttiva,#ecoZero,#ecoAllena,#ecoViste'))return;
+  if(e.target.closest('#ecoIndietro')||!e.target.closest('#eco3d,#ecoRot,#ecoFan,#ecoInc,#ecoVistaAttiva,#ecoZero,#ecoAllena,#ecoViste,#ecoSettore,#ecoContatto,#ecoFuoco,#ecoDb,.ecoTgc,#ecoGua'))return;
   const p=api.pose();if(!p)return;
   history.push(p);if(history.length>12)history.shift();previous.disabled=false;
  }
  panel.addEventListener('pointerdown',remember,true);
- panel.addEventListener('keydown',e=>{if(e.key.startsWith('Arrow'))remember(e);},true);
+ panel.addEventListener('keydown',e=>{if(e.key.startsWith('Arrow')||['Home','End','PageUp','PageDown'].includes(e.key))remember(e);},true);
  make('−1 fotogramma','ecoFramePrev',()=>api.step(-1));
  make('+1 fotogramma','ecoFrameNext',()=>api.step(1));
  const q=make('Valuta taglio','ecoValuta',()=>{

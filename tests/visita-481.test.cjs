@@ -55,3 +55,28 @@ test('Rendering adattivo · isteresi, limiti e intervalli a scheda sospesa',()=>
   assert.equal(b.ratio,lite?.86:1.35);
  }
 });
+
+const phone=require('../ecocardio/sonda-remota.js'),acq=require('../ecocardio/pratica.js');
+test('Sonda · matrice relativa, discontinuità 359°/0°, perdita del sensore e dati estranei',()=>{
+ const m=(alpha,beta=0,gamma=0)=>phone.matrix({alpha,beta,gamma});
+ const degrees=(a,b)=>phone.angles(a,b).map(n=>Math.round(n*1e4)/1e4+0);
+ assert.deepEqual(degrees(m(359),m(4)),[5,0,0]);
+ assert.deepEqual(degrees(m(55,40,60),m(55,40,60)),[0,0,0]);
+ assert.deepEqual(degrees(m(0),m(3,10,-8)),[3,10,-8]);
+ assert.equal(m(null),null);
+ assert.equal(phone.angles(m(0),m(0,90)),null);
+ for(const raw of ['[]','bad','[2,0,0,0]','[4,-200,0,0]','[3,null,1,1]','[4,0,0,0,0]'])
+  assert.equal(phone.sample(raw,2),null);
+ assert.deepEqual(phone.sample('[4,-1,2.1,3]',2),[4,-1,2.1,3]);
+ assert.throws(()=>phone.code(btoa('v=0\nm=application 9\nm=audio 9'),'answer'));
+});
+test('Eco · accoppiamento, interposizione costale e indicazioni orientate',()=>{
+ const v={labels:['VS','VD','AS','AD'],id:'a4c',apex:true,annulus:true,signal:true};
+ assert.ok(acq.quality(v).ok);
+ assert.match(acq.quality({...v,contact:0,obstruction:.9}).msg,/Contatto/);
+ assert.match(acq.quality({...v,obstruction:.72}).msg,/costale/);
+ for(const [a,b] of [[-16,'+'],[18,'−']]){
+  const q=acq.quality({...v,fan:a,angle:Math.abs(a)});
+  assert.equal(q.ok,false);assert.ok(q.hint.includes(b));
+ }
+});
