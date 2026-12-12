@@ -89,7 +89,7 @@ function review(ctx,r,clip){
   $('#vsMarker').setAttribute('transform','translate('+t/10+' 0)');
   const filling=k.pump&&(!k.elapsed||k.elapsed<k.s1||k.elapsed>k.s2+60);
   $('#vsValve').innerHTML=`<path d="M50 24Q4 128 115 131Q221 128 190 24" fill="#792f41" stroke="#dd9699" stroke-width="7"/>
-   <path d="M50 25l32 ${filling?43:6}M114 25l-32 ${filling?43:6} M130 25l${k.eject?5:30} -14 M190 25l${k.eject?-5:-30} -14" stroke="#fff4cc" stroke-width="6" fill="none"/>
+   <path d="M50 25l${filling?6:32} ${filling?43:6}M114 25l${filling?-6:-32} ${filling?43:6} M130 25l${k.eject?5:30} -14 M190 25l${k.eject?-5:-30} -14" stroke="#fff4cc" stroke-width="6" fill="none"/>
    <g font-size="11" fill="currentColor"><text x="60" y="13">Mitrale</text><text x="193" y="13">Aortica</text></g>`;
   $('#vsExplain').textContent=(t/1000).toFixed(3)+' s · '+(!k.pump?'Nessuna eiezione efficace rappresentata. Il segnale elettrico da solo non prova la presenza di polso.':k.eject?'Eiezione. La pressione ventricolare apre l’aortica. '+(k.pulse?'L’onda raggiunge la periferia con ritardo.':'Questo ciclo ha polso periferico non apprezzabile nel modello.'):filling?'Riempimento. La mitrale si apre quando la pressione ventricolare scende sotto quella atriale.':k.elapsed<k.s2?'Inizio della sistole. La chiusura mitralica contribuisce a S1.':'Rilasciamento. La chiusura aortica contribuisce a S2.');
   if(clip&&k.phase!=null){

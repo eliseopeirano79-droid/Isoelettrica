@@ -41,6 +41,10 @@ with sync_playwright() as pw:
           return out;
         }""")
         assert frames[-1]['pose']['plane']==frames[0]['pose']['plane']
+        assert all(f['quality']['ok'] for f in frames[:2]),v
+        assert all(not f['quality']['ok'] for f in frames[2:4]),v
+        assert all(f['mode']=='Color' for f in frames[4:11])
+        if v in ['a4c','a2c']:assert any(f['quality']['short'] for f in frames[2:4])
         assert frames[0]['pose']['base']['idVista']==v and len(set(a['image'] for a in frames))>6
         for j,f in enumerate(frames):
             data=base64.b64decode(f.pop('image').split(',')[1])

@@ -2140,10 +2140,12 @@ function avvia() {
   $('#ecoGradi').hidden = true;
   $('#ecoZero').addEventListener('click', () => { posiziona(); testo(); aggiorna(); });
   const simpson=root.EcoSimpson.collega(vista,{
-    caso:()=>[idQuadro,lesione?.id,grado,contr,fc].join('/'),
+    caso:()=>[idQuadro,lesione?.id,grado,contr,bedside?'visita':fc].join('/'),
+    quality:()=>evidence(),pose:()=>pose48(),riprendi:p=>resume48(p),
+    save:record=>bedside?.measure?.(structuredClone(record)),
     stato:()=>[idVista,fase,rot,fan,incl,posa?.o,posa?.d,posa?.u,pausa].join('/'),
     prepara(id,f) {
-      if(!P || casoAvviato || sporcoP)return false;
+      if(!P || (casoAvviato&&!bedside) || sporcoP || (bedside&&idVista!==id))return false;
       if(idVista!==id){idVista=id;posiziona();testo();aggiorna();inquadra();sporcoP=false;}
       fermaFase(f);tela.scrollIntoView({block:'nearest'});return true;
     }
@@ -2287,7 +2289,7 @@ function avvia() {
     if(!P)return;
     const before={...colorSettings},old=colore;
     fermaFase(fase);colore=true;
-    try{return [[90,55],[32,86]].map(([scale,gain])=>{
+    try{return [[90,55],[32,55],[32,86]].map(([scale,gain])=>{
       Object.assign(colorSettings,{scale,gain,persistence:0});disegna();
       return {image:reduced(tela,620),scale,gain};
     });}finally{colore=old;Object.assign(colorSettings,before);disegna();revision++;}
@@ -2302,6 +2304,7 @@ function avvia() {
     vista.classList.add('eco-bed');vista.classList.toggle('eco-exam',options.exam);
     if(options.exam)$('[data-mode="avanzata"]')?.click();
     if(options.pose)resume48(options.pose);
+    simpson.ripristina(options.measurements);
     revision++;return true;
   }
   const pratica={pose:pose48,frame:frame48,resume:resume48,open:open48,pair:pair48,

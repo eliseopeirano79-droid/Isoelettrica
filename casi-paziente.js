@@ -12,13 +12,13 @@ const lerp = (a, b, k) => a + (b - a) * k;
 function crea(el, opzioni = {}) {
   if (!T || !ASPETTO) return null;
   let renderer, profilo, superficie, dettaglio = '';
-  try { renderer = new T.WebGLRenderer({ antialias: true, alpha: true }); } catch (e) { return null; }
+  try { renderer = new T.WebGLRenderer({ antialias: !opzioni.leggera, alpha: true }); } catch (e) { return null; }
   renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 2));
   if ('outputEncoding' in renderer && T.sRGBEncoding) renderer.outputEncoding = T.sRGBEncoding;
   renderer.setClearColor(0x000000, 0);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = opzioni.visita ? .79 : 1.12;
-  if (opzioni.visita) { renderer.setPixelRatio(Math.min(1.25,root.devicePixelRatio || 1)); renderer.shadowMap.enabled = !opzioni.leggera; }
+  if (opzioni.visita) { renderer.setPixelRatio(Math.min(opzioni.leggera?.78:1.25,root.devicePixelRatio || 1)); renderer.shadowMap.enabled = !opzioni.leggera; }
   el.appendChild(renderer.domElement);
   renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
   renderer.domElement.setAttribute('aria-hidden', 'true');
@@ -187,7 +187,7 @@ function crea(el, opzioni = {}) {
     C.sterno = V(0, 3.75, cute(0, 3.75, 0.3) + 0.15).sub(G(ix('spine02')));
     C.avambraccio = G(ix('lowerarm01.L')).lerp(G(ix('wrist.L')), 0.55).sub(G(ix('lowerarm01.L')));
     if (C.aspetto) C.ossa.head.remove(C.aspetto);
-    C.aspetto = C.teste[k] || (C.teste[k] = ASPETTO.testa(H, k, M)); C.ossa.head.add(C.aspetto);
+    C.aspetto = C.teste[k] || (C.teste[k] = ASPETTO.testa(H, k, M, opzioni.visita?ultimoPz.profilo:undefined)); C.ossa.head.add(C.aspetto);
   }
   let ultimoPz = {}, ultimoPaz = null;
   const qa = new T.Quaternion(), qb = new T.Quaternion(), qc = new T.Quaternion(), ASSEX = V(1, 0, 0), ASSEZ = V(0, 0, 1);
@@ -267,7 +267,7 @@ function crea(el, opzioni = {}) {
     }
     st.chiusiT = st.cosc === 'incosciente' ? 1 : 0; st.capoT = st.cosc === 'incosciente' ? 0.3 : st.cosc === 'confuso' ? 0.12 : 0;
     st.sudore = !!pz.sudore; st.piastre = !!pz.piastre; st.o2 = !!pz.o2;
-    gocce.forEach(g => { g.visible = st.sudore; }); M.pelle.roughness = st.sudore ? 0.48 : 0.78;
+    gocce.forEach(g => { g.visible = st.sudore&&!opzioni.visita; }); M.pelle.roughness = st.sudore ? (opzioni.visita?.32:.48) : 0.78;
     maschera.visible = st.o2; piastre.forEach(p => { p.visible = st.piastre; });
     if (C.pronto && ultimoPaz) {
       const anziano = ultimoPaz.eta >= 62, donna = ultimoPaz.sesso === 'F';

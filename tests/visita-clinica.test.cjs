@@ -90,3 +90,21 @@ test('Coordinate locali · pelle MakeHuman, appoggio Eco e ritorno indipendenti 
   }
  }
 });
+test('Tutto il catalogo sintetico · dieci secondi disponibili, nessun inv-braccia incorporato',t=>{
+ const A=setup(t);
+ for(const c of list){
+  assert.ok(c.name!=='Paziente'&&c.name,c.id);
+  const stream=E.source(A,c.initial.ecg,661),seg=E.freeze(stream,3000);
+  assert.ok(seg.leads.every(a=>a.length===5000&&a.every(Number.isFinite)),c.id);
+  assert.ok(!E.acquire(seg,E.clean()).repeat,c.id);
+ }
+});
+test('Tutor locale · solo loopback o LAN, chiusura del flusso obbligatoria',async()=>{
+ const {localHost,readCompletion}=await import('../visita/runtime.mjs');
+ assert.equal(localHost('example.org'),null);assert.equal(localHost('127.0.0.1'),'dispositivo');
+ assert.equal(localHost('192.168.1.3'),'rete locale');
+ async function read(t){let x='';for await(const s of readCompletion(new Response(t).body))x+=s;return x;}
+ const frame='data: '+JSON.stringify({choices:[{delta:{content:'3'}}]})+'\n';
+ assert.equal(T.suggestion(await read(frame+'data: [DONE]\n')),'Che medicine prende?');
+ await assert.rejects(read(frame));
+});

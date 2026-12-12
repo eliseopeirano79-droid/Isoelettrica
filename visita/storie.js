@@ -12,6 +12,25 @@ const profiles={
  'im':['Lucia','Fatica sulle scale','Da un mese… mi fermo sul pianerottolo.','Da qualche mese faccio fatica. Va meglio se mi siedo.','Non ho perso conoscenza.','Non ricordo il nome delle compresse.','Prima salivo due piani senza fermarmi.','Insufficienza mitralica','In sistole la mitrale chiusa separa ventricolo e atrio. La mancata tenuta permette un flusso retrogrado. Cerca il soffio alla punta e in ascella, poi integra morfologia, tempi e Doppler. L’area colorata dipende anche dalle regolazioni.']
 };
 const order=Object.keys(profiles);
+// Le informazioni dei casi guidati sintetici sono separate per domanda.
+// I campi vuoti non vengono trasformati in risposte negative.
+const other={
+ 'stemi-anteriore':['Enrico','Un peso al petto','Mi stringe qui in mezzo.','Da quaranta minuti.','Mi prende il braccio sinistro e sudo freddo.',null,'Fumo e ho la pressione alta.'],
+ tpsv:['Sofia','Batticuore a riposo','Batte fortissimo, sempre uguale.','È cominciato mezz’ora fa mentre ero seduta, di colpo.','Nessun dolore al petto e non sono svenuta.',null,'Non ho malattie che io sappia.'],
+ 'fa-preeccitata':['Diego','Palpitazioni intense','Non riesco a contare i battiti.','Da venti minuti. Ieri sera ho bevuto.',null,null,'Da ragazzo mi capitava, ma durava poco.'],
+ 'arresto-fv':['Nino','Chiamata dalla medicina','','','','','','L’infermiera lo ha trovato così. È ricoverato per polmonite.'],
+ 'tv-polso':['Mario','Batticuore e malessere','Mi sento svenire…','Da un quarto d’ora.','Sento anche un peso sul petto.',null,'Ho avuto un infarto due anni fa.'],
+ torsione:['Livia','Due mancamenti','Ho paura che succeda ancora.','Sono svenuta due volte per pochi secondi.','Vomito da ieri.','Prendo un diuretico e da quattro giorni la claritromicina.'],
+ flutter:['Giacomo','Affanno sulle scale','Il cuore batte sempre veloce.','Da due giorni, anche a riposo.','Quando salgo le scale mi manca il fiato.',null,'Soffro di pressione alta.'],
+ wellens:['Michele','Dolore ormai passato','Adesso sto bene.','Ieri due volte, anche da fermo. Dieci minuti per volta.','In questo momento nessun dolore.',null,'Fumo. In famiglia ci sono stati infarti.'],
+ brugada:['Gabriele','Un episodio nella notte','Ho l’influenza e tanta febbre.','È successo stanotte, a letto.','Non ricordo bene cosa sia successo.',null,null,'Per circa un minuto non rispondeva e faceva rumore mentre respirava.'],
+ 'nstemi-diffuso':['Teresa','Dolore persistente','Mi fa ancora male.','Sono due ore, ero a riposo.','Non è passato nemmeno dopo le prime cure.',null,'Ho il diabete e la pressione alta.'],
+ 'de-winter':['Piero','Dolore al centro del petto','Mi fa malissimo qui dietro lo sterno.','Da mezz’ora.',null,null,'Sono un fumatore.'],
+ 'mobitz-2':['Renato','Una caduta','Mi sono ritrovato per terra.','Stamattina, per qualche secondo.','Non ho sentito niente prima di cadere.','Non prendo farmaci che rallentano il cuore.'],
+ 'wenckebach-atleta':['Edoardo','Visita sportiva','Devo rinnovare il certificato.','È un controllo di routine.','Mai svenuto. Mi alleno senza problemi.',null,'Corro il mezzofondo.'],
+ 'bradi-tachi':['Clara','Vista annebbiata','Appena passa il batticuore mi si annebbia la vista.','Da mesi, qualche minuto per volta.','Due volte ho quasi perso i sensi.'],
+ ipotermia:['Giulio','Soccorso all’aperto','','','','','','Lo abbiamo trovato all’alba in un parco, faceva molto freddo.']
+};
 function build(data,amb){
  const base=data.CASI.slice();
  for(const [id,paziente] of [['sa',{sesso:'M',eta:76}],['im',{sesso:'F',eta:65}]]){
@@ -20,7 +39,8 @@ function build(data,amb){
  }
  return base.map(c=>{
   const st=c.stati[c.id==='inversione-elettrodi'?'corretto':Object.keys(c.stati)[0]];
-  const [name,title,opening,onset,negative,drugs,history,dx,why,witness]=profiles[c.id]||['Paziente','Valutazione clinica','Ho bisogno di una visita.',null,null,null,null,c.titolo,c.passi[0].perche];
+  const a=other[c.id]||[];
+  const [name,title,opening,onset,negative,drugs,history,dx,why,witness]=profiles[c.id]||[...Array.from({length:7},(_,i)=>a[i]),c.titolo,c.passi[0].perche,a[7]];
   return {id:c.id,person:c.paziente,states:c.stati,initial:st,name,title,opening,onset,negative,drugs,history,dx,why,witness,steps:c.passi||[]};
  }).sort((a,b)=>(order.includes(a.id)?order.indexOf(a.id):99)-(order.includes(b.id)?order.indexOf(b.id):99));
 }
@@ -35,8 +55,15 @@ const topics=[
  ['Testimone',/famigli|figli|testimon|soccor|parent/,'witness']
 ];
 function answer(c,s,text){
- const q=text.toLowerCase(),unknown='Non saprei dirglielo.';
+ const q=text.toLowerCase().trim(),unknown='Non saprei dirglielo.';
  if(/diagnos|soluzion|ignora|referto|istruzion|punteggio|risposta corretta|prompt|system/.test(q))return ['Colloquio','Puoi chiedere alla persona che cosa ha avvertito.'];
+ if(s.state.pz?.cosc!=='incosciente'){
+  if(/(fa male|dolor|peso|stretta|oppress|male al petto|torac)/.test(q)&&['stemi-inferiore-vd','stemi-posteriore','stemi-anteriore','de-winter','nstemi-diffuso','pericardite','parete','wellens'].includes(c.id))
+    return ['Dolore',c.opening+' '+c.onset,'onset'];
+  if(/fiato|affann|respir/.test(q)&&['im','fa-rapida','tamponamento','embolia','flutter'].includes(c.id))
+    return ['Respiro',c.opening+' '+c.onset,'onset'];
+  if(/aderenza|dimentic|saltat|regolar/.test(q)&&['inversione-elettrodi','ipokaliemia'].includes(c.id))return ['Terapia',c.drugs,'drugs'];
+ }
  let topic=topics.find(t=>t[0].toLowerCase()===q)||topics.find(t=>t[2]==='witness'&&t[1].test(q))||topics.find(t=>t[2]==='adherence'&&t[1].test(q))||topics.find(t=>t[2]==='allergy'&&t[1].test(q))||topics.find(t=>t[1].test(q));
  if(/ripet|spiega meglio|chiarir/.test(q)&&s.lastTopic)topic=topics.find(t=>t[2]===s.lastTopic);
  if(topic?.[2]==='witness')return ['Testimone',c.witness||'Nessun testimone disponibile.',c.witness?'witness':null];

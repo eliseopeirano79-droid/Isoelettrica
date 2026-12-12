@@ -74,11 +74,12 @@ async function start(i,resume,options={}){
  if(!resume&&saved&&!confirm('Iniziare da capo e sostituire questa visita salvata?')){list();return;}
  const light=$('#vsLite').checked;c=catalog[i];mode=m;
  s=(resume&&saved)||{key:k,shift:options.shift,goal:options.goal,index:i,variant:v,mode:m,seed:481+i*19+v,phase:0,ms:0,epoch:0,state:structuredClone(c.initial),pads:[],art:{},log:[],records:[],clips:[],labs:[],known:{},notes:{},tools:{},sel:-1,wire:null,paused:false};
- s.opening=s.state.pz?.cosc==='incosciente'?'La persona non risponde.':c.opening;
+ s.opening??=s.state.pz?.cosc==='incosciente'?'La persona non risponde.':c.opening;
  aux=root.VisitaClinica?.create(ctx);
  if(!saved||!resume){
   log('Ingresso',s.opening);
   if(v===2 && c.id==='inversione-elettrodi')s.state.ecg[1].hr=68;
+  if(v===2&&c.id==='ripolarizzazione-precoce')s.art.tremore=true;
   if(v===1){
    bootStream();
    s.pads=E.clean();E.connect(s.pads,0,1);s.consent=true;s.ready=true;
@@ -258,10 +259,10 @@ function finish(){
  s.done=true;save();page='fine';host.dataset.page=page;tools();
  $('#vsStage').innerHTML=`<div class="vs-report"><span class="vs-tag">REVISIONE · SCENARIO SINTETICO</span><h2>${esc(c.dx)}</h2><p>${esc(c.why)}</p>
  ${s.records.map((r,i)=>`<details><summary>Foglio ${r.label} · ${r.who} · ${r.repeat?'da rivalutare':'tecnica adeguata'}</summary>
- <p>${r.issue.join(' · ')||'Nessun errore di sede rilevato.'}</p><p>${Object.keys(r.art).filter(k=>r.art[k]).join(' · ')}</p>
+ <p>${r.limit?'Una o più sedi sono fuori modello.':r.technical?'Almeno un contatto era insufficiente.':r.repeat?'Rivedi la tecnica prima di interpretare.':'Nessun errore di sede rilevato.'}</p><p>${Object.keys(r.art).filter(k=>r.art[k]).join(' · ')}</p>
  <details><summary>1 · Controlla le famiglie di derivazioni</summary>Gli arti definiscono il piano frontale. Il riferimento precordiale è la media dei tre arti attivi.</details>
- <details><summary>2 · Verifica i singoli collegamenti</summary>${r.map.map((p,j)=>`<p>${E.sites[j]} · ${E.refs[j]} → ${E.sites[p.i]||'—'} (${p.type})</p>`).join('')}</details>
- <select data-native aria-label="Cambia un solo elemento" id="vsChange${i}">${E.sites.concat('Sede V1').map((site,n)=>`<option value="${n}">${site}</option>`).join('')}</select>
+ <details><summary>2 · Verifica i singoli collegamenti</summary>${root.VisitaRevisione.diagram(r,s)}<p>${r.issue.join(' · ')}</p>${r.map.map((p,j)=>`<p>${E.sites[j]} · ${E.refs[j]} → ${E.sites[p.i]||'—'} (${p.type})</p>`).join('')}</details>
+ <details><summary>3 · Interpreta la conseguenza elettrica</summary>${root.VisitaRevisione.reason(r)||'<p>La qualità tecnica consente di procedere con l’interpretazione clinica.</p>'}</details><select data-native aria-label="Cambia un solo elemento" id="vsChange${i}">${E.sites.concat('Sede V1').map((site,n)=>`<option value="${n}">${site}</option>`).join('')}</select>
  ${btn('one-'+i,'Cambia una cosa sola')} ${btn('rebuild-'+i,'Ricostruisci sullo stesso segmento')} ${btn('beat-'+i,'Rivedi il battito')}</details>`).join('')}
  ${aux?.report()||''}${root.VisitaTutor.ui(true)}${btn('list','Torna alle visite')}</div>`;
  $('aside').innerHTML='<h3>Cronologia</h3>'+timeline();

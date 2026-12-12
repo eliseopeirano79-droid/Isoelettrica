@@ -86,7 +86,7 @@ function create(ctx){
    case 'skin':result(key,'Ispezione',(({pallido:'Pallore',cianosi:'Colorito cianotico'})[v.pz.cute]||'Colorito abituale')+(v.pz.sudore?' · sudorazione':'')+(['tamponamento','embolia'].includes(c.id)&&!s.phase?' · giugulari turgide':''),'osservato');break;
    case 'chest':result(key,'Palpazione',c.id==='parete'?'Il dolore si riproduce alla pressione parasternale.':'Dolore locale non evocato.');break;
    case 'polso':result(key,'Polso',!pulse?'Non apprezzabile':(st.irregular?'Irregolare':'Regolare')+(c.id==='tamponamento'&&!s.phase?' · più debole in inspirazione':'')+' · '+st.pulse+' pulsazioni su '+st.count+' cicli in '+(Math.min(10,time()/1000)).toFixed(1)+' s');break;
-   case 'ox':t.ox=true;result(key,'Saturazione periferica',pulse&&v.spo2!=null?v.spo2+' %':'Nessuna onda pulsatile',pulse?'saturimetro':'non attendibile');break;
+   case 'ox':t.ox=true;result(key,'Saturazione periferica',!pulse?'Nessuna onda pulsatile':v.spo2==null?'Valore non disponibile':v.spo2+' %',pulse&&v.spo2!=null?'saturimetro':'non attendibile');break;
    case 'monitor':t.monitor=!t.monitor;posture();result(key,'Monitor',t.monitor?(st.rate?st.rate+' /min':'Frequenza non disponibile'):'Scollegato','ritmo elettrico');break;
    case 'circ':result(key,'Circonferenza del braccio',[25,31,38][size]+' cm','dato simulato');break;
    case 'pa':{
@@ -205,7 +205,7 @@ function create(ctx){
    case 'extra':s.extra={kind:i,names:extraTypes[i],pads:[]};go('extra');break;
    case 'extend':extend();break;
    case 'beat':{
-    go('beat');const r=s.records[i];replay=R.review(ctx,r,s.clips.find(a=>a.phase===r.phase&&a.frames.length));break;
+    go('beat');const r=s.records[i];replay=R.review(ctx,r,s.clips.filter(a=>a.phase===r.phase&&a.frames.length).sort((a,b)=>b.frames.length-a.frames.length)[0]);break;
    }
    case 'slow':if(audio.enable()&&replay)audio.play(replay(),8000,0,.5);break;
    case 'backreport':ctx.finish();break;

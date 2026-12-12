@@ -210,7 +210,8 @@ function camice(H, k, corpo, materiale) {
   m.castShadow = m.receiveShadow = true; m.name = 'Camice in tessuto con scollo pulito'; return m;
 }
 
-function testa(H, k, materiali) {
+function testa(H, k, materiali, identita) {
+  const visita=Number.isInteger(identita);
   const v = H.varianti[k], donna = k[0] === 'F', anziano = k.length > 1;
   const gruppo = new T.Group(); gruppo.name = donna ? 'Capelli a caschetto e volto' : 'Capelli corti pettinati e volto';
   const hi = H.ossa.indexOf('head'); gruppo.position.set(-v.giunti[hi * 3], -v.giunti[hi * 3 + 1], -v.giunti[hi * 3 + 2]);
@@ -225,16 +226,17 @@ function testa(H, k, materiali) {
   const supporto = new T.Mesh(geo, new T.MeshBasicMaterial({ side: T.DoubleSide })); supporto.updateMatrixWorld(true);
   const centro = V(0, 7.62, .45), ray = new T.Raycaster(), memoria = new Map();
   function punto(theta, phi) {
+    if(visita)phi+=.008;
     const chiave = theta.toFixed(5) + ':' + phi.toFixed(5); if (memoria.has(chiave)) return memoria.get(chiave).clone();
     const d = V(Math.sin(theta) * Math.sin(phi), Math.cos(theta), Math.sin(theta) * Math.cos(phi));
     ray.set(centro.clone().addScaledVector(d, 4), d.clone().negate());
     const hit = ray.intersectObject(supporto, false)[0];
     const p = hit ? hit.point.clone() : centro.clone().add(V(d.x * .79, d.y * .9, d.z * 1.02));
-    const volume = .055 + .09 * Math.pow(Math.max(0, Math.cos(theta)), 2) + (donna ? .045 : 0);
+    const volume = (visita?.068+.018*(identita%4):.055) + .09 * Math.pow(Math.max(0, Math.cos(theta)), 2) + (donna ? .045 : 0);
     p.addScaledVector(d, volume + .012 * Math.sin(phi * 22 + theta * 5));
     memoria.set(chiave, p.clone()); return p;
   }
-  const limite = phi => 1.45 + .46 * Math.pow((1 - Math.cos(phi)) / 2, .6) + .07 * Math.sin(phi) * Math.max(0, Math.cos(phi));
+  const limite = phi => 1.45 + (visita?(.055*(identita%3-1)-.14*Number(anziano))*(1+Math.cos(phi))*.5:0) + .46 * Math.pow((1 - Math.cos(phi)) / 2, .6) + .07 * Math.sin(phi) * Math.max(0, Math.cos(phi));
   const tinta = (u, w) => {
     const st = .90 + .065 * Math.sin(u * Math.PI * 44 + w * 8) + .035 * Math.sin(u * Math.PI * 92 - w * 4);
     return [st, st * .97, st * .94];
@@ -249,7 +251,7 @@ function testa(H, k, materiali) {
       const curva = Math.sin(t * Math.PI * .9);
       p.x += Math.sin(phi) * (.07 * curva + .025 * Math.sin(phi * 23) * t);
       p.z += Math.cos(phi) * .055 * curva;
-      p.y -= t * (.92 + .12 * Math.cos(phi)) + .035 * Math.sin(phi * 17) * t * t;
+      p.y -= t * ((visita?.71+.18*(identita%4):.92) + .12 * Math.cos(phi)) + .035 * Math.sin(phi * 17) * t * t;
       return p;
     }, tinta), hairMat); bob.name = 'Ciocche laterali e nuca'; bob.castShadow = bob.receiveShadow = true; gruppo.add(bob);
   }
@@ -268,9 +270,9 @@ function testa(H, k, materiali) {
   const occhi = new T.Group(); occhi.name = 'Iride e pupille'; gruppo.add(occhi);
   for (const lato of [-1, 1]) {
     const x = .308 * lato, y = 7.284;
-    const iride = new T.Mesh(new T.SphereGeometry(.064, 24, 16), materiali.iride); iride.scale.set(.88, 1, .21); iride.position.set(x, y, 1.387); occhi.add(iride);
-    const pupilla = new T.Mesh(new T.SphereGeometry(.027, 20, 12), materiali.pupilla); pupilla.scale.z = .26; pupilla.position.set(x, y, 1.400); occhi.add(pupilla);
-    const luce = new T.Mesh(new T.SphereGeometry(.008, 8, 6), materiali.riflesso); luce.position.set(x - .017, y + .022, 1.410); occhi.add(luce);
+    const iride = new T.Mesh(new T.SphereGeometry(.064, 24, 16), materiali.iride); iride.scale.set(.88, 1, .21); iride.position.set(x, y, visita?1.397:1.387); occhi.add(iride);
+    const pupilla = new T.Mesh(new T.SphereGeometry(.027, 20, 12), materiali.pupilla); pupilla.scale.z = .26; pupilla.position.set(x, y, visita?1.409:1.400); occhi.add(pupilla);
+    const luce = new T.Mesh(new T.SphereGeometry(.008, 8, 6), materiali.riflesso); luce.position.set(x - .017, y + .022, visita?1.419:1.410); occhi.add(luce);
     const pp = [];
     for (let i = 0; i <= 12; i++) { const t = i / 12, xx = lato * (.13 + t * .45), yy = 7.48 + .065 * Math.sin(t * Math.PI) - .025 * t; pp.push(V(xx, yy, cute(xx, yy) + .022)); }
     const sopr = cucitura(pp, filoMat, .020); sopr.name = 'Sopracciglio'; gruppo.add(sopr);

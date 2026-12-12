@@ -43,13 +43,23 @@
   function collega(panel,api){
     const $=q=>panel.querySelector(q), selezione=$('#ecoSimScelta'), info=$('#ecoSimStato'), risultato=$('#ecoSimRis');
     let record={},draft=null, avviso='', caso='';
+    const edit=panel.ownerDocument.createElement('button');
+    edit.type='button';edit.textContent='Modifica contorno';
+    $('#ecoSimIndietro').after(edit);
+    edit.onclick=()=>{
+      const k=selezione.value,old=record[k];if(!old)return;
+      if(!api.riprendi?.(old.pose)){avviso='Posa non disponibile.';aggiorna();return;}
+      draft={key:k,id:api.stato(),punti:old.points.map(p=>p.slice()),correggi:true};
+      avviso='Tocca un punto per selezionarlo e indica la nuova posizione.';aggiorna();
+    };
+    selezione.addEventListener('change',()=>aggiorna());
     function aggiorna() {
       const d=volume(record['a4c-d'],record['a2c-d']), s=volume(record['a4c-s'],record['a2c-s']);
       risultato.textContent=Object.entries(record).map(([k,v])=>k.toUpperCase()+' '+v.area.toFixed(1)+' cm²').join(' · ')+
         (d!==null?' · VTD '+d.toFixed(1)+' mL':'')+(s!==null?' · VTS '+s.toFixed(1)+' mL':'')+
         (d>0 && s!==null?(s<d?' · FE '+Math.round(100*(1-s/d))+'%':' · Controlla le fasi: VTS ≥ VTD'):'');
       info.textContent=avviso || (draft?'Punti inseriti: '+draft.punti.length:'');
-      $('#ecoSimFine').disabled=!draft || draft.punti.length<5;$('#ecoSimIndietro').disabled=!draft?.punti.length;
+      edit.disabled=!record[selezione.value];$('#ecoSimFine').disabled=!draft || draft.punti.length<5;$('#ecoSimIndietro').disabled=!draft?.punti.length;
     }
     function verifica() {
       const ora=api.caso();
@@ -58,24 +68,41 @@
     }
     $('#ecoSimInizia').onclick=()=>{
       const [vista,f]=selezione.value.split('-');
-      if(!api.prepara(vista,f==='d'?0:.34))return;
+      if(!api.prepara(vista,f==='d'?0:.34)){avviso='Prima acquisisci la vista apicale selezionata.';aggiorna();return;}
       verifica();draft={key:selezione.value,id:api.stato(),punti:[]};avviso='';aggiorna();
     };
-    $('#ecoSimIndietro').onclick=()=>{if(draft){draft.punti.pop();avviso='';aggiorna();}};
+    $('#ecoSimIndietro').onclick=()=>{if(draft){draft.punti.pop();draft.index=null;avviso='';aggiorna();}};
     $('#ecoSimFine').onclick=()=>{
       verifica();if(!draft)return;
       const r=traccia(draft.punti);
       if(!r){avviso='Contorno non utilizzabile. Controlla apice, inserzioni e incroci.';aggiorna();return;}
-      record[draft.key]=r;draft=null;avviso='Contorno acquisito.';aggiorna();
+      const quality=api.quality?.();
+      record[draft.key]={...r,points:draft.punti.map(p=>p.slice()),pose:api.pose?.(),quality};
+      draft=null;avviso='Contorno acquisito.';aggiorna();api.save?.(record);
     };
-    $('#ecoSimCancella').onclick=()=>{record={};draft=null;avviso='';aggiorna();};
+    $('#ecoSimCancella').onclick=()=>{record={};draft=null;avviso='';aggiorna();api.save?.(record);};
+    edit.disabled=true;
     return {
-      punto(p){verifica();if(!draft)return false;draft.punti.push(p);avviso='';aggiorna();return true;},
+      ripristina(v){caso=api.caso();record=structuredClone(v||{});draft=null;avviso='';aggiorna();},
+      punto(p){
+       verifica();if(!draft)return false;
+       if(draft.correggi&&draft.punti.length){
+        if(draft.index==null){
+         const dist=draft.punti.map(q=>Math.hypot(q[0]-p[0],q[1]-p[1]));
+         draft.index=dist.indexOf(Math.min(...dist));avviso='Punto '+(draft.index+1)+' selezionato. Tocca la nuova posizione.';
+        }else{draft.punti[draft.index]=p;draft.index=null;avviso='Punto spostato.';}
+       }else{draft.punti.push(p);avviso='';}
+       aggiorna();return true;
+      },
       attivo(){verifica();return !!draft;},
       disegna(ctx,px){verifica();if(!draft?.punti.length)return;
         ctx.save();ctx.strokeStyle='#62e5db';ctx.fillStyle='#62e5db';ctx.lineWidth=2;ctx.beginPath();
         draft.punti.forEach((p,i)=>{const [x,y]=px(p);if(!i)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
-        ctx.stroke();for(const p of draft.punti){const [x,y]=px(p);ctx.fillRect(x-2,y-2,4,4);}ctx.restore();}
+        ctx.stroke();for(const p of draft.punti){const [x,y]=px(p);ctx.fillRect(x-2,y-2,4,4);}
+        if(draft.index!=null&&draft.punti[draft.index]){
+          const [x,y]=px(draft.punti[draft.index]);ctx.strokeStyle='#ffae48';ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);ctx.stroke();
+        }
+        ctx.restore();}
     };
   }
   return {traccia,volume,collega};

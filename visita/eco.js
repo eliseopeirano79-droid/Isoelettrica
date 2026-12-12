@@ -28,7 +28,12 @@ function create(ctx){
    if(!test)return;
    const val=root.ISO_AMBULATORIO.casi[c.id],effusion=['tamponamento','stabile'].includes(c.id)&&!s.phase;
    const ok=test.open({view:val?.vista||'a4c',lesion:val?c.id:'',valve:c.id==='sa'?'aortica':c.id==='im'?'mitrale':'',
-     rate:val?.fc||s.state.ecg[1]?.hr||70,grade:val?.grado,effusion,offset:s.variant===2?-12:10,exam:s.mode===2,pose:s.pose});
+     rate:val?.fc||s.state.ecg[1]?.hr||70,grade:val?.grado,effusion,offset:s.variant===2?-12:10,exam:s.mode===2,pose:s.pose,
+     measurements:s.contours?.[s.phase],
+     measure:data=>{
+      s.contours??={};s.contours[s.phase]=data;
+      log('Simpson biplano',Object.keys(data).length+' contorni dello studente','eco');ctx.save();
+     }});
    if(!ok)return;
    clearInterval(waitId);api=test;api.visible(live);
    if($('#vsClipState'))$('#vsClipState').textContent='Atlante generico · '+(val||effusion?'morfologia di scenario':'anatomia di riferimento, lesione non simulata');
@@ -43,7 +48,7 @@ function create(ctx){
   if(!api||s.paused)return notice('Attendi il caricamento e riprendi il tempo clinico.');
   if(recording)return stop();
   api.play();recording={at:s.ms,phase:s.phase,frames:[],n:0,last:null};
-  lastFrame=-1;$('[data-do=clip]').textContent='Termina clip';
+  lastFrame=-1;$('#vsClipState').textContent='Registrazione in corso…';$('[data-do=clip]').textContent='Termina clip';
  }
  function tick(k){
   if(!api||!live)return;
@@ -63,6 +68,10 @@ function create(ctx){
  function store(a){
   const first=a.frames[0];if(!first)return notice('Nessun fotogramma disponibile.');
   a.quality=first.quality;a.pose=first.pose;
+  a.peak=a.frames.reduce((best,f,i)=>{
+   const v=Math.max(0,...f.samples.map(Math.abs));
+   return v>best.speed?{speed:v,index:i}:best;
+  },{speed:0,index:a.frames.length-1});
   s.clips.push(a);log('Acquisizione Eco',a.frames.length+' fotogrammi · '+first.mode,'eco');ctx.save();
   if($('#vsClipState'))$('#vsClipState').textContent='Salvataggio · '+a.frames.length+' fotogrammi';
   if($('[data-do=archive]'))$('[data-do=archive]').textContent='Archivio · '+s.clips.length;
@@ -75,8 +84,8 @@ function create(ctx){
   const box=$('#vsStage');
   box.innerHTML=`<div class="vs-report"><h2>Archivio Eco</h2>${btn('eco','‹ Ultima posa')} ${btn('letto','Paziente')}
    <p>${s.clips.length?'Confronta le regolazioni e l’allineamento prima di interpretare.':'Nessuna acquisizione.'}</p><div class="vs-pair">${s.clips.map((clip,i)=>`<figure>
-    <h3>${i+1} · ${fmt(clip.at)}</h3><div id="vsClip${i}"></div>
-    <input type="range" min="0" max="${clip.frames.length-1}" value="0" aria-label="Fotogramma clip ${i+1}" data-cine="${i}">
+    <h3>${i+1} · ${fmt(clip.at)}</h3>${clip.frames.length>1&&clip.frames[0].spectrum?'<p>'+ (clip.peak?.speed?'Massimo assiale campionato '+clip.peak.speed.toFixed(2)+' m/s':'Nessun flusso intercettato nei campioni')+' · '+clip.frames.length+' fotogrammi</p>':''}<div id="vsClip${i}"></div>
+    <input type="range" min="0" max="${clip.frames.length-1}" value="${clip.peak?.index??0}" aria-label="Fotogramma clip ${i+1}" data-cine="${i}">
     ${btn('restore-'+i,'Riprendi da qui')} ${clip.frames.length>1?btn('play-'+i,'Riproduci ½×'):''}
    </figure>`).join('')}</div></div>`;
   box.querySelectorAll('[data-cine]').forEach(el=>{
@@ -134,8 +143,18 @@ function create(ctx){
   const marker=100+Math.max(-72,Math.min(72,signed*70));
   return '<svg viewBox="0 0 200 92" style="max-width:320px;display:block" role="img" aria-label="Confronto angolare dei piani"><path d="M100 6V85" stroke="#279e85" stroke-width="4"/><path d="M'+marker+' 6V85" stroke="#e99646" stroke-width="3" transform="rotate('+deg+' '+marker+' 45)"/></svg><small>Verde · riferimento. Arancio · acquisito. Angolo fra i piani '+deg.toFixed(1)+'°. Scostamento schematizzato, senza scala anatomica.</small>';
  }
+ function volumes(){
+  return Object.entries(s.contours||{}).map(([phase,data])=>{
+   const volume=ctx.eco?.contentWindow?.EcoSimpson?.volume||root.EcoSimpson.volume;
+   const td=volume(data['a4c-d'],data['a2c-d']),ts=volume(data['a4c-s'],data['a2c-s']);
+   const msg=Object.entries(data).map(([k,v])=>'<p>'+k.toUpperCase()+' · '+v.area.toFixed(1)+' cm² · '+v.quality.msg+'</p>').join('');
+   const complete=td>0&&ts>0&&ts<td,ok=complete&&Object.values(data).every(v=>v.quality.ok);
+   const detail=complete?'Telediastole '+td.toFixed(1)+' mL · telesistole '+ts.toFixed(1)+' mL · frazione di eiezione '+Math.round(100*(1-ts/td))+'%.':'Serie incompleta o fasi da verificare.';
+   return '<h3>Contorni dello studente · fase clinica '+(+phase+1)+'</h3>'+msg+'<p>'+detail+(ok?' Controllo geometrico superato.':' Risultato da non usare per concludere.')+'</p>';
+  }).join('');
+ }
  function report(){
-  return (s.clips.length?'<h3>Qualità dei tagli</h3>':'')+s.clips.map((a,i)=>`<p>${i+1} · ${a.quality.msg} ${a.quality.ok?'':a.quality.hint}</p>${planes(a)}`).join('')+
+  return volumes()+(s.clips.length?'<h3>Qualità dei tagli</h3>':'')+s.clips.map((a,i)=>`<p>${i+1} · ${a.quality.msg} ${a.quality.ok?'':a.quality.hint}</p>${planes(a)}`).join('')+
   (['tamponamento','stabile'].includes(c.id)?'<p>La falda è illustrata con uno spessore assegnato. Collasso diastolico, variazioni respiratorie del flusso e pressioni pericardiche non sono simulati.</p>':'');
  }
  return {open,visible,tick,dispose,action,report};

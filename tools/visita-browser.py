@@ -68,7 +68,7 @@ def mitral():
     snap('10-centrata')
     do('clip')
     p.locator('#vsClipState').get_by_text('Salvataggio',exact=False).wait_for(timeout=45000)
-    do('archive');snap('11-clip')
+    do('archive');assert int(p.locator('[data-cine="1"]').get_attribute('max'))>1;snap('11-clip')
     do('restore-1')
     do('probe');tap(584,361)
     p.locator('#vsCoupling img').wait_for()
@@ -90,8 +90,113 @@ def mitral():
     assert '115/70' in p.locator('#vs aside').inner_text()
     print('Transizione e rivalutazione OK')
 
+def contours():
+    import math
+    goto(7);do('consent');do('ready');do('eco')
+    p.locator('#vsClipState').get_by_text('Atlante generico',exact=False).wait_for(timeout=90000)
+    f=p.frame_locator('#vs iframe')
+    def open_details(selector):
+        panels=f.locator(selector).evaluate("""e=>{let a=[];while(e=e.parentElement)if(e.tagName==='DETAILS'&&!e.open)a.unshift(e.querySelector('summary').innerText);return a}""")
+        for text in panels:
+            f.locator('summary').filter(has_text=text).first.click()
+    f.locator('#ecoFlussoFisso').click()
+    assert f.locator('.eco-fixed img').count()==3
+    f.locator('.eco-fixed button').click()
+    open_details('#ecoSimInizia')
+    for k in ['a4c-d','a2c-d','a2c-s','a4c-s']:
+        if f.locator('#ecoVistaAttiva').input_value()!=k[:3]:
+            f.locator('#ecoVistaAttiva').select_option(k[:3])
+        f.locator('#ecoSimScelta').select_option(k)
+        f.locator('#ecoSimInizia').click()
+        screen=f.locator('#ecoTela')
+        screen.scroll_into_view_if_needed()
+        box=screen.bounding_box()
+        scale=.7 if k.endswith('s') else 1
+        for i in range(13):
+            a=math.pi*i/12
+            screen.click(position={'x':box['width']*(.50+scale*.045*math.cos(a)),'y':box['height']*(.57-scale*.255*math.sin(a))})
+        f.locator('#ecoSimFine').click()
+        assert k.upper() in f.locator('#ecoSimRis').inner_text(),(k,box,f.locator('#ecoSimStato').inner_text())
+    assert 'FE ' in f.locator('#ecoSimRis').inner_text()
+    f.get_by_text('Modifica contorno',exact=True).click()
+    for x in [.50,.51]:screen.click(position={'x':box['width']*x,'y':box['height']*.3915})
+    f.locator('#ecoSimFine').click()
+    do('review');do('finish')
+    assert 'frazione di eiezione' in p.locator('#vsStage').inner_text()
+    snap('22-simpson')
+    print('Tre regolazioni Color, quattro contorni e modifica sul piano originale OK')
+def parcours():
+    def consult(i):
+        goto(i)
+        do('q-1');do('exam');do('measure-polso');do('measure-circ')
+        size=p.locator('#vs aside').inner_text()
+        p.locator('#vsCuff').select_option(index=0 if '25 cm' in size else 1 if '31 cm' in size else 2)
+        do('measure-pa');do('measure-ox')
+        return p.locator('#vs aside').inner_text()
+    def close(hyp,choice='osserva',priority='urgent'):
+        do('plan');do('priority-'+priority)
+        p.locator('#vsHyp').fill(hyp)
+        p.locator('#vsChoice').select_option(choice)
+        p.locator('#vsCheck').check();do('decide')
+        do('exam');do('measure-polso');do('review');do('finish')
+        assert p.locator('#vs .vs-score').count()==7
+        do('list')
+    p.locator('#vsMode').select_option(index=2)
+    assert 'mmHg' in consult(2)
+    do('letto');mount();record(False)
+    do('ecg')
+    p.locator('#vs aside summary').filter(has_text='Acquisizioni aggiuntive').click()
+    do('extra-posteriori')
+    for x in [220,334,412]:tap(x,392)
+    do('extend')
+    assert 'Nessun segnale sostitutivo' in p.locator('#vsStage').inner_text()
+    close('Possibile infarto posteriore, estensione da verificare','coronarie')
+    print('Posteriori senza dati inventati OK')
+    assert 'Irregolare' in consult(3)
+    do('measure-monitor');do('listen');tap(610,390);do('take')
+    close('Fibrillazione atriale da verificare','frequenza','early')
+    print('Ritmo irregolare OK')
+    for i in [5,8,6]:
+        x=consult(i)
+        assert 'mmHg' in x
+        if i==6:
+            do('listen')
+            for pos_ in [(450,195),(426,70)]:tap(*pos_);do('take')
+        do('eco')
+        p.locator('#vsClipState').get_by_text('Atlante generico',exact=False).wait_for(timeout=90000)
+        f=p.frame_locator('#vs iframe')
+        assert not f.locator('#ecoValuta').is_visible()
+        assert not f.locator('#ecoValv').is_visible()
+        f.locator('#ecoTD').click();do('frame')
+        if i==6:
+            f.locator('summary').filter(has_text='Orientamento e profondità').click()
+            fan=f.locator('#ecoFan')
+            fan.click(position={'x':fan.bounding_box()['width']/2,'y':fan.bounding_box()['height']/2})
+            f.locator('summary').filter(has_text='Immagine e misure').click()
+            f.locator('#ecoCW').click()
+            for j in range(2):
+                if j:
+                    cv=f.locator('#ecoTela')
+                    cv.click(position={'x':cv.bounding_box()['width']*.75,'y':cv.bounding_box()['height']*.57})
+                do('clip')
+                p.locator('#vsClipState').get_by_text('Salvataggio',exact=False).wait_for(timeout=45000)
+            do('archive')
+            assert p.locator('[data-cine]').count()==3
+            for el in p.locator('[data-cine]').all():el.press('End')
+            print('Confronto',p.locator('#vsStage').inner_text()[:620]);snap('20-doppler')
+        do('letto')
+        close(['Tamponamento','Versamento, da confermare','Stenosi aortica'][[5,8,6].index(i)],'drenaggio' if i==5 else 'specialista','urgent' if i==5 else 'early')
+        print('Revisione OSCE',i,'OK')
+    assert 'Nessuna onda pulsatile' in consult(28)
+    do('measure-cosc');do('measure-resp');do('measure-monitor');do('help')
+    snap('21-polso')
+    close('Attività elettrica senza polso','compressioni')
+    print('PEA OK')
 def spatial():
     goto(0)
+    if '--light' in sys.argv:
+        print('leggera · 20 rAF · fps e heap',p.evaluate('''async()=>{let t=performance.now();for(let i=0;i<20;i++)await new Promise(r=>requestAnimationFrame(r));return [20000/(performance.now()-t),performance.memory.usedJSHeapSize]}'''))
+    do('cam-head');snap('volto-0')
     do('consent');do('ready');do('ecg');do('spatial')
     canvas=p.locator('#vsPatient canvas').first
     p.wait_for_timeout(2100)
@@ -135,6 +240,7 @@ def offline():
     p.context.set_offline(True)
     p.reload(wait_until='load')
     p.emulate_media(reduced_motion='reduce',color_scheme='light')
+    p.locator('#themeBtn').click()
     p.set_viewport_size({'width':393,'height':852})
     p.locator('#nav [data-v=casi]').click()
     p.locator('#apriVisita').click()
@@ -158,6 +264,9 @@ def run():
     if '--offline' in sys.argv:return offline()
     p.locator('#nav [data-v=casi]').click()
     p.locator('#apriVisita').click()
+    if '--light' in sys.argv:p.locator('#vsLite').check()
+    if '--simpson' in sys.argv:return contours()
+    if '--percorsi' in sys.argv:return parcours()
     if '--spatial' in sys.argv:return spatial()
     if '--turno' in sys.argv:return duty()
     if '--valvola' in sys.argv:return mitral()
@@ -176,6 +285,14 @@ def run():
     do('ecg');connect(0,0);record(False)
     assert p.locator('#vsSheets canvas').count()==2
     snap('04-ab')
+    if '--esteso' in sys.argv:
+        p.locator('#vs [data-sheet=over]').click()
+        p.locator('#vs select[aria-label=Zoom]').select_option('2')
+        p.locator('#vs select[aria-label=Guadagno]').select_option('5')
+        p.locator('#vs select[aria-label=Velocità]').select_option('50')
+        for xx in [150,254]:p.locator('#vsSheets canvas').first.click(position={'x':xx,'y':145})
+        assert 'Δt' in p.locator('.vs-meas').inner_text()
+        snap('04b-compasso')
     do('save')
     p.locator('#vs .vs-notice').get_by_text('Visita salvata',exact=False).wait_for()
     do('list');goto(0,resume=True);do('fogli')
@@ -223,7 +340,14 @@ def run():
     do('list');goto(1);mount(True);record(True)
     do('ecg');connect(0,0);record(False)
     snap('06-anomalia')
-    print('Patologia A/B OK')
+    do('review');do('finish')
+    p.locator('#vsStage summary').first.click()
+    p.locator('#vsStage summary').filter(has_text='Verifica i singoli').first.click()
+    p.locator('.vs-reperes').first.scroll_into_view_if_needed()
+    snap('06b-revisione')
+    do('rebuild-0')
+    assert 'Ricostruzione didattica' in p.locator('#vsStage').inner_text()
+    print('Patologia A/B, debrief e ricostruzione OK')
 with sync_playwright() as pw:
     gl='--3d' in sys.argv
     args=['--no-sandbox','--disable-gpu-compositing']+(['--enable-unsafe-swiftshader','--use-angle=swiftshader'] if gl else ['--disable-webgl'])

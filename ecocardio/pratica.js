@@ -79,9 +79,9 @@ function instrument(panel,api){
   const pair=api.pair();
   if(!pair)return;
   const dlg=document.createElement('dialog');dlg.className='eco-fixed';
-  dlg.innerHTML=`<h3>Stesso istante, stessa velocità</h3><div>${pair.map(a=>`<figure><img src="${a.image}" alt="Settore Doppler"><figcaption>Scala ${a.scale} cm/s · guadagno ${a.gain}</figcaption></figure>`).join('')}</div>
+  dlg.innerHTML=`<h3>Un parametro alla volta</h3><div>${pair.map(a=>`<figure><img src="${a.image}" alt="Settore Doppler"><figcaption>Scala ${a.scale} cm/s · guadagno ${a.gain}</figcaption></figure>`).join('')}</div>
   <label>Perché cambia l’aspetto del getto?<textarea rows="2"></textarea></label>
-  <details><summary>Confronta il ragionamento</summary>Il limite di Nyquist determina quando compare l’aliasing. Il guadagno cambia la visibilità del segnale debole. Il flusso è rimasto fermo. L’area colorata da sola non classifica il rigurgito.</details><button>Chiudi</button>`;
+  <details><summary>Confronta il ragionamento</summary>Da sinistra a destra cambia prima la scala, poi il guadagno. Il limite di Nyquist determina quando compare l’aliasing. Il guadagno cambia la visibilità del segnale debole. Il flusso è rimasto fermo. L’area colorata da sola non classifica il rigurgito.</details><button>Chiudi</button>`;
   document.body.appendChild(dlg);dlg.querySelector('button').onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();dlg.showModal();
  });
  return {q,lesson};
