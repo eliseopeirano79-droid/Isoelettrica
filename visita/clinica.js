@@ -1,7 +1,6 @@
 (function(root){
 'use strict';
 const R=root.VisitaRitmo,P=root.VisitaPercorsi,E=root.VisitaECG,esc=root.ISO_APP.esc;
-const extraTypes={destre:['V3R','V4R'],posteriori:['V7','V8','V9'],alte:['V1 alta','V2 alta']};
 function create(ctx){
  const {s,c,$,go,btn,log,fmt,notice,posture}=ctx;
  const audio=R.audio(),t=s.tools,q=s.known;
@@ -235,36 +234,36 @@ function create(ctx){
   }else log('Rivalutazione richiesta','Nessun cambiamento fisiologico documentato per questa scelta.');
   plan();ctx.save();
  }
- function extra(){return `<details><summary>Acquisizioni aggiuntive</summary>${Object.keys(extraTypes).map(k=>btn('extra-'+k,k)).join('')}</details>`;}
+ const ext=root.VisitaExtensions;
+ function archiveLinks(){
+  return s.extensions.map((a,i)=>a.leads?btn('strip-'+i,a.label+' · '+a.names.join(' ')):'').join('');
+ }
+ function extra(){return `<details><summary>Acquisizioni aggiuntive</summary>${Object.keys(ext.modes).map(k=>btn('extra-'+k,k)).join('')}${archiveLinks()}</details>`;}
  function extension(){
-  const a=s.extra;
+  const a=s.extra,m=ext.modes[a.kind];
   $('#vsStage').innerHTML='<svg class="vs-map" viewBox="0 0 1000 680" tabindex="0" aria-label="Sedi aggiuntive"></svg>';
   root.VisitaMappa.mount($('.vs-map'),s,()=>{},'extra');
-  $('aside').innerHTML=`<h3>${a.names.join(' · ')}</h3><p>Applica i contatti in ordine. Puoi trascinarli.</p>${btn('extend','Acquisisci aggiuntive','hot')} ${btn('ecg','Standard')}`;
+  $('aside').innerHTML=`<h3>${m.names.join(' · ')}</h3>
+   <p>Sposta in ordine i cavi ${m.slots.map(i=>(s.aha?E.sites:E.iec)[i-2]).join(', ')} sui nuovi adesivi. Puoi trascinarli. Gli altri contatti restano nella sede attuale.</p>
+   <p>Il montaggio standard resta memorizzato. Al ritorno potrai riutilizzarlo.</p>
+   ${btn('extend','Acquisisci aggiuntive','hot')} ${btn('ecg','Standard')} ${archiveLinks()}`;
  }
  function extend(){
+  if(s.paused||s.pending)return notice('Riprendi il tempo e attendi la fine di eventuali acquisizioni.');
   const a=structuredClone(s.extra);
-  if(a.pads.length!==a.names.length)return notice('Contatti mancanti.');
-  a.at=s.ms;a.label=a.names.join(' · ');a.series=[];
-  if(a.kind==='destre'||a.kind==='alte'){
-   if(s.ms-s.epoch<10000)return notice('Servono 10 secondi nello stato corrente.');
-   const end=time(),begin=end-10000;
-   a.at=s.ms-10000;
-   const seg=E.freeze(ctx.stream,begin),pairs=a.kind==='destre'?[6,7]:[4,5];
-   const out=[],vec=[];
-   const expected=a.kind==='destre'?[[410,357],[370,389]]:[[450,261],[530,261]];
-   a.series=pairs.map((k,i)=>{
-    const p=a.pads[i];
-    if(Math.hypot(p.x-expected[i][0],p.y-expected[i][1])>32)return null;
-    if(a.kind==='alte')return seg.leads[k+2].map(x=>(k===4?.55*x-.06:.60*x-.05));
-    const mirror=E.source(root.ISO_APP,s.state.ecg,s.seed+s.phase);
-    mirror.cfg.precDestre=true;mirror.ensure(end);
-    return seg.leads[k+2].map((x,j)=>{const u=begin+j*2;mirror.vec(u,vec);mirror.leads(u,vec,out);return out[k+2];});
-   });
-  }
-  s.extensions.push(a);log('Aggiuntive',a.label,'tecnica-extra');
-  $('#vsStage').innerHTML=`<div class="vs-report"><h2>${a.label}</h2><p>${a.kind==='posteriori'?'V7–V9 non disponibili nel generatore. Conservate le sedi sul dorso. Nessun segnale sostitutivo.':'Ricostruzione illustrativa sugli ultimi 10 secondi · nessuna conferma diagnostica specifica.'}</p>
-   ${a.series.map((sig,i)=>`<h3>${a.names[i]}</h3>${sig?`<svg id="vsAux${i}" viewBox="0 0 1000 100"><path stroke="currentColor" fill="none" d="${Array.from(sig, (v,j)=>(j?'L':'M')+j/5+' '+(50-27*v).toFixed(2)).join('')}"/></svg>`:'Sede fuori modello'}`).join('')}${btn('ecg','Ritorna al montaggio')}</div>`;
+  Object.assign(a,{mount:structuredClone(s.pads),art:{...s.art},at:s.ms,time:fmt(s.ms),phase:s.phase,label:'E'+(s.extensions.length+1)});
+  s.pending=ext.acquire(ctx.stream,time(),a);
+  log('Avvio registrazione aggiuntiva',a.names.join(' '));go('ecg');
+ }
+ function showExtra(i){
+  const a=s.extensions[i],base=s.records.filter(x=>x.at<=a.at).at(-1);
+  go('strip');
+  $('#vsStage').innerHTML=`<div class="vs-report"><h2>${a.names.join(' · ')}</h2>
+   <p>${a.projection==='dipolo'?'Proiezioni sintetiche del vettore cardiaco':'Variante di ampiezza per sedi alte'} · 10 secondi. Nessuna soglia diagnostica applicabile.</p>
+   ${a.repeat?'<div class="vs-feedback">Prima di refertare, controlla la qualità dell’acquisizione e ripeti l’ECG</div>':''}
+   ${a.unavailable.length?'<p>Canali non disponibili · '+a.unavailable.join(', ')+'</p>':''}<div id="vsAdded"></div></div>`;
+  root.VisitaFoglio.sheets($('#vsAdded'),base?[base,a]:[a],ctx.download);
+  $('aside').innerHTML=`<h3>Estensioni</h3>${archiveLinks()}<hr>${btn('again-'+i,'Rivedi il montaggio')} ${btn('ecg','Standard')} ${btn('review','Consegna')}`;
  }
  function action(cmd,i){
   if(tabs.some(([id])=>id===cmd))return go(cmd);
@@ -292,7 +291,9 @@ function create(ctx){
     if(next){s.ms=next.due;ctx.stream.ensure(time());tick(0,time());}else notice('Nessun evento in attesa.');break;
    }
    case 'decide':decide();break;
-   case 'extra':s.extra={kind:i,names:extraTypes[i],pads:[]};go('extra');break;
+   case 'extra':if(!s.ready||s.pending)return notice('Prepara la cute e attendi lo strumento.');s.extra=ext.begin(i);go('extra');break;
+   case 'strip':showExtra(+i);break;
+   case 'again':{const a=s.extensions[i];s.extra=ext.begin(a.kind);s.extra.pads=structuredClone(a.pads);go('extra');break;}
    case 'extend':extend();break;
    case 'beat':{
     go('beat');const r=s.records[i];replay=R.review(ctx,r,s.clips.filter(a=>a.phase===r.phase&&a.frames.length).sort((a,b)=>b.frames.length-a.frames.length)[0]);break;
@@ -312,13 +313,13 @@ function create(ctx){
  }
  function report(){
   const z=P.evaluate(s,c);
-  return `<h3>Valutazione formativa</h3>${z.corrected?'<p>Correzione manuale riuscita dopo la richiesta neutra. L’errore iniziale non viene conteggiato di nuovo.</p>':''}
+  return s.extensions.filter(a=>a.leads).map(a=>`<details><summary>${a.label} · ${a.names.join(' ')}</summary><p>${ext.modes[a.kind].landmarks}</p>${a.names.map((n,j)=>'<p>'+n+' · '+(a.reasons[j]||'sede modellata')+'</p>').join('')}</details>`).join('')+`<h3>Valutazione formativa</h3>${z.corrected?'<p>Correzione manuale riuscita dopo la richiesta neutra. L’errore iniziale non viene conteggiato di nuovo.</p>':''}
   <p>${esc(z.focus||'Ragionamento clinico')} · il testo libero richiede discussione con il docente.</p>
   ${z.result.map(([k,v])=>`<div class="vs-score"><b>${k}</b> · ${typeof v==='string'?v:v?'Evidenza raccolta':'Da rivedere'}</div>`).join('')}
   ${z.improve.map(([k,v,msg])=>`<p>${msg}</p>`).join('')}${echo?.report()||''}`;
  }
  function open(k){({exam,arm:onArm,listen,counts:showCounts,plan,extra:extension,eco:()=>echo?.open()})[k]?.();}
- return {tabs,open,action,tick,bed,report,visible,extra,say,silence,dispose(){silence();echo?.dispose();}};
+ return {tabs,open,action,tick,bed,report,visible,extra,showExtra,archiveLinks,say,silence,dispose(){silence();echo?.dispose();}};
 }
 root.VisitaClinica={create};
 })(window);

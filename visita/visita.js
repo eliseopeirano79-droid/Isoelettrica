@@ -128,9 +128,11 @@ function tick(t){
   if(s.pending){
    const rem=s.pending.at+10000-s.ms;
    if(rem<=0){
-    const r=s.pending;s.records.push(r);delete s.pending;
+    const r=s.pending;
+    if(r.kind)s.extensions.push(r);else s.records.push(r);
+    delete s.pending;
     log('ECG '+r.label,'Acquisizione conclusa','ecg');
-    if(page==='ecg')go('fogli');
+    if(page==='ecg'){if(r.kind)aux.showExtra(s.extensions.length-1);else go('fogli');}
     else{tools();notice('Foglio '+r.label+' disponibile. Puoi terminare la manovra in corso e aprire Fogli.');}
     save();
    }else if($('#vsWait'))$('#vsWait').textContent='Acquisizione in corso · '+Math.ceil(rem/1000)+' s';
@@ -150,13 +152,13 @@ function visibility(on){
  aux?.visible(on&&!s.paused&&!document.hidden,page);
 }
 function tools(){
- const nav=[['letto','Paziente'],['ecg','ECG'],['fogli','Fogli · '+s.records.length],...(aux?.tabs||[]),['review','Consegna']];
+ const nav=[['letto','Paziente'],['ecg','ECG'],['fogli','Fogli · '+(s.records.length+s.extensions.length)],...(aux?.tabs||[]),['review','Consegna']];
  $('nav').innerHTML=nav.map(([a,t])=>btn(a,t,page===a?'chosen':'')).join('')+btn('panel','Pannello');
  $('[data-do=pause]').textContent=s.paused?'Riprendi':'Pausa';
 }
 function go(next){
  if(!s)return;
- if(next==='fogli'&&!s.records.length){notice('Nessun foglio acquisito.');return;}
+ if(next==='fogli'&&!s.records.length){if(s.extensions.at(-1)?.leads)return aux.showExtra(s.extensions.length-1);notice('Nessun foglio acquisito.');return;}
  root.VisitaTutor.cancel();page=next;map=null;tools();notice('');host.classList.remove('collapse');
  const bed=next==='letto',stage=$('#vsStage');
  $('#vsPatient').hidden=!bed;stage.hidden=bed;stage.replaceChildren();
@@ -243,7 +245,7 @@ function papers(records=s.records){
  ${last.repeat&&own?`<div class="vs-feedback" role="status"><b>Tutor</b>　${feedback}</div>`:''}
  ${last.technical||last.limit?`<p>${last.technical?'Apparecchio · contatto insufficiente. ':''}${last.limit?'Simulatore · combinazione fuori modello. ':''}${last.unavailable.length?'Canali indisponibili · '+last.unavailable.join(', '):''}</p>`:''}
  ${!own&&last.who==='Collega'?'<p>ECG in consegna. Valuta se utilizzarlo o rieseguire l’esame.</p>':''}
- <div id="vsSheets"></div><label>Interpretazione e differenze fra fogli<textarea id="vsCompare" rows="2" placeholder="Che cosa è cambiato? Su quali derivazioni?"></textarea></label>${btn('compare','Annota interpretazione')}`;
+ <div id="vsSheets"></div>${aux?.archiveLinks()||''}<label>Interpretazione e differenze fra fogli<textarea id="vsCompare" rows="2" placeholder="Che cosa è cambiato? Su quali derivazioni?"></textarea></label>${btn('compare','Annota interpretazione')}`;
  $('#vsCompare').value=s.notes.compare||'';$('#vsCompare').oninput=e=>s.notes.compare=e.target.value;
  root.VisitaFoglio.sheets($('#vsSheets'),records,download);
 }
@@ -288,7 +290,7 @@ function click(e){
   case 'save':save(true);break;
   case 'tutor':root.VisitaTutor.run(ctx);break;
   case 'json':{
-   const exportData=s.done?s:{time:s.ms,log:s.log,pads:s.pads,records:s.records.map(({at,pads,art,leads,who})=>({at,pads,art,leads,who})),clips:s.clips.map(({pose,at})=>({at,plane:pose.plane,settings:pose.settings}))};
+   const exportData=s.done?s:{time:s.ms,log:s.log,pads:s.pads,records:s.records.map(({at,pads,art,leads,who})=>({at,pads,art,leads,who})),extensions:s.extensions.map(({at,pads,kind,leads,labels})=>({at,pads,kind,leads,labels})),clips:s.clips.map(({pose,at})=>({at,plane:pose.plane,settings:pose.settings}))};
    download(new Blob([JSON.stringify(exportData,(k,v)=>ArrayBuffer.isView(v)?Array.from(v):v)],{type:'application/json'}),'Visita.json');break;
   }
   case 'help':s.help=true;log('Richiesta di aiuto','Équipe allertata','priorità');notice('Équipe allertata. Continua la valutazione.');break;

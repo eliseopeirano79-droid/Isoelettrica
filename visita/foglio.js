@@ -20,7 +20,7 @@ function draw(canvas,rec,cfg,overlay){
  function segment(k,start,n,row,series,ink,primary){
   const y=24+row*30,x=16+speed*start,a=series[k];
   if(primary){
-   c.fillStyle=ink;c.font='bold 3.6px system-ui';c.fillText(E.names[k],x+1,y-10);
+   c.fillStyle=ink;c.font='bold 3.6px system-ui';c.fillText((rec.labels||E.names)[k],x+1,y-10);
    if(!a){c.font='3.1px system-ui';c.fillText('Non disponibile',x+2,y);}
    line(x,y-6,x,y+6,'#8a6e65',.22);
   }
@@ -43,15 +43,18 @@ function sheets(host,records,download){
  const cfg={speed:25,gain:10,zoom:1,marks:[],long:1};
  const all=records.slice(),last=records.length-1;
  let a=Math.max(0,last-1),b=last,pair=last>0,over=false;
+ if(all[b].labels)cfg.long=all[b].labels.findIndex((l,k)=>l!==E.names[k]);
  const sel=(key,values,v)=>`<select data-native aria-label="${key}" data-field="${key}">${values.map(([k,t])=>`<option value="${k}" ${v===k?'selected':''}>${t}</option>`).join('')}</select>`;
  function display(){
   const opts=all.map((t,i)=>[i,t.label]);
+  const comparable=JSON.stringify(all[a].labels||E.names)===JSON.stringify(all[b].labels||E.names);
+  if(!comparable)over=false;
   host.innerHTML=`<div class="vs-row vs-tools">${sel('Primo foglio',opts,a)}
-  ${last?`<button data-sheet="pair">${pair?'Solo primo':'Affianca'}</button>${pair?sel('Secondo foglio',opts,b)+'<button data-sheet="over">'+(over?'Separa':'Sovrapponi')+'</button>':''}`:''}
+  ${last?`<button data-sheet="pair">${pair?'Solo primo':'Affianca'}</button>${pair?sel('Secondo foglio',opts,b)+(comparable?'<button data-sheet="over">'+(over?'Separa':'Sovrapponi')+'</button>':''):''}`:''}
   ${sel('Velocità',[[25,'25 mm/s'],[50,'50 mm/s']],cfg.speed)}
   ${sel('Guadagno',[5,10,20].map(v=>[v,v+' mm/mV']),cfg.gain)}
   ${sel('Zoom',[1,1.5,2,3,4].map(v=>[v,v+'×']),cfg.zoom)}
-  ${sel('Striscia lunga',E.names.map((n,i)=>[i,'Lunga '+n]),cfg.long)}
+  ${sel('Striscia lunga',E.names.map((n,i)=>[i,'Lunga '+[...new Set((pair?[a,b]:[a]).map(k=>all[k].labels?.[i]||n))].join(' / ')]),cfg.long)}
   <button data-sheet="clear">Azzera compasso</button><button data-sheet="png">Salva PNG</button></div>
   <div class="vs-meas" role="status"></div>
   <div class="vs-papers">${(pair&&!over?[a,b]:[a]).map((idx,i)=>`<div><div class="vs-headpaper">${all[idx].label} · ${all[idx].who} · ${all[idx].time}${over&&pair?' / '+all[b].label+' in corallo':''}</div>
