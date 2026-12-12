@@ -62,7 +62,7 @@ function create(ctx){
    if(ctx.page==='letto')ctx.body?.vitali({fc:hr,spo2:t.ox&&s.state.pz.polso!==false?s.state.spo2:null});
   }
   for(const a of s.labs)if(!a.ready&&a.due<=s.ms){
-   a.ready=true;log(a.label,a.value,'referto');q[a.key]=a.value;notice('Disponibile · '+a.label);
+   a.ready=true;log(a.label+' · prelievo o richiesta '+fmt(a.at),a.value,'referto');if(a.key!=='k'||a.phase==null||a.phase===s.phase)q[a.key]=a.value;notice('Disponibile · '+a.label);
    if(ctx.page==='plan')plan();
   }
   countTick();echo?.tick(k);
@@ -213,24 +213,34 @@ function create(ctx){
  }
  function plan(){
   $('#vsStage').innerHTML=`<div class="vs-report"><h2>Esami e decisioni</h2><div class="vs-row">${btn('order-consult','Chiedi consulto')}${btn('order-old','Cerca un ECG precedente')}${btn('order-k','Potassio sierico')}${btn('skip','Prossimo risultato')}</div>
-  ${s.labs.map(a=>`<p><b>${a.label}</b> · ${fmt(a.at)} → ${fmt(a.due)}<br>${a.ready?esc(a.value):'In attesa'}</p>`).join('')}
+  ${s.labs.map(a=>`<p><b>${a.label}</b> · ${a.key==='k'?'prelievo':'richiesta'} ${fmt(a.at)} → ${fmt(a.due)}${a.phase!=null&&a.phase!==s.phase?' · fase precedente':''}<br>${a.ready?esc(a.value):'In attesa'}</p>`).join('')}
   <h3>Priorità</h3><div class="vs-row">${[['urgent','Immediata'],['early','Valutazione precoce'],['scheduled','Programmata']].map(([k,l])=>btn('priority-'+k,l,s.priority===k?'chosen':'')).join('')}</div>
   <label>Ipotesi e incertezze<textarea id="vsHyp" rows="2"></textarea></label>
   <label>Strategia da discutere con l’équipe<select id="vsChoice" data-native>${Object.entries(P.choices).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></label>
+  <section id="vsVerify" hidden><label>Trascrivi il potassio del prelievo<input id="vsK" inputmode="decimal" maxlength="8"></label>
+   <label>Unità del referto<select data-native id="vsUnits"><option value="">Scegli</option><option>mg/dL</option><option>mmol/L</option><option>mmHg</option></select></label></section>
+  <section id="vsSafety" hidden><p>Considera la pressione, il circolo e il rischio di ridurre il ritorno venoso. Valuta questa proposta solo nel simulatore.</p>
+   <label>Giudizio<select data-native id="vsRisk"><option value="">Scegli</option><option value="reject">Scarto la proposta per il rischio emodinamico</option><option value="defer">Dati insufficienti, rivaluto</option><option value="try">Simulo l’esito di questa scelta</option></select></label></section>
+  <p>Allergie riferite · ${esc(q.allergy||'informazione non raccolta o sconosciuta')}</p>
   <label><input id="vsCheck" type="checkbox"> Ho controllato allergie, rischi, compatibilità e dati mancanti. Nessuna prescrizione in questa modalità.</label>
   ${btn('decide','Registra la decisione','hot')} ${btn('exam','Rivaluta')} ${btn('review','Consegna')}</div>`;
   $('#vsChoice').value=s.choice||'osserva';$('#vsHyp').value=s.notes[2]||'';$('#vsHyp').oninput=e=>s.notes[2]=e.target.value;
+  const reveal=()=>{
+   $('#vsVerify').hidden=!['membrana','elettroliti'].includes($('#vsChoice').value);
+   $('#vsSafety').hidden=$('#vsChoice').value!=='nitrato';
+  };
+  $('#vsChoice').onchange=()=>{reveal();$('#vsCheck').checked=false;};reveal();
   $('aside').innerHTML='<h3>Ultime azioni</h3>'+s.log.filter(e=>e.type!=='tecnica').slice(-6).reverse().map(e=>`<p>${fmt(e.at)} · ${esc(e.action)}<br>${esc(String(e.result))}</p>`).join('');
  }
  function order(key){
-  const v={iperkaliemia:s.phase>1?'5,9':'7,4',ipokaliemia:!s.phase?'2,3':null}[c.id];
+  const v=P.potassium(c,s)?.toFixed(1).replace('.',',');
   const [label,delay,value]={
    k:['Potassio',120000,v?v+' mmol/L · riferimento del laboratorio 3,5–5,3 mmol/L':'Campione non disponibile in questo scenario.'],
    old:['Archivio',15000,s.records[0]?.who==='Collega'?'Vedi foglio A in consegna.':'Nessun ECG precedente in archivio.'],
    consult:['Consulto',60000,'Équipe disponibile. Comunica stabilità, ipotesi e limiti.']
   }[key];
   if(s.labs.some(l=>l.key===key&&!l.ready))return notice('Già in attesa.');
-  s.labs.push({key,at:s.ms,due:s.ms+delay,value,label,ready:false});log('Richiesta · '+label,'In attesa');plan();
+  s.labs.push({key,phase:s.phase,at:s.ms,due:s.ms+delay,value,label,ready:false});log('Richiesta · '+label,'In attesa');plan();
  }
  function decide(){
   const choice=$('#vsChoice').value;
@@ -239,6 +249,16 @@ function create(ctx){
   if(choice==='compressioni'){s.help=true;log('Allerta équipe');}
   const next=P.next(c,s,choice),lab=['membrana','elettroliti'].includes(choice);
   if(lab&&!q.k?.includes('mmol/L'))return notice('Dati di laboratorio insufficienti per simulare questa scelta.');
+  if(lab&&!P.confirmLab(q.k,$('#vsK').value,$('#vsUnits').value))return notice('Ricontrolla valore e unità sul referto. La scelta resta in sospeso.');
+  if(choice==='nitrato'){
+   const risk=$('#vsRisk').value,pa=s.measure.pa;
+   if(!risk)return notice('Registra prima il tuo giudizio di sicurezza.');
+   if(risk!=='try'){
+    log('Proposta discussa',risk==='reject'?'Scartata per rischio emodinamico.':'Rimandata per dati mancanti.','ipotesi');
+    s.choice='osserva';plan();return;
+   }
+   if(!pa||pa.phase!==s.phase||pa.quality!=='bracciale')return notice('Verifica prima la pressione e l’attendibilità della misura.');
+  }
   s.choice=choice;log('Decisione · '+P.choices[choice],s.notes[2]||'','ipotesi');
   if(next){
    if(s.pending){
@@ -247,13 +267,18 @@ function create(ctx){
     delete s.pending;
     notice('La manovra ha interrotto l’ECG. Puoi registrarlo di nuovo.');
    }
-   s.phase++;s.state=structuredClone(c.states[next]);s.epoch=s.ms;
+   s.phase++;s.stage=next;s.state=structuredClone(c.states[next]);s.epoch=s.ms;
+   if(next==='crollo'){s.post='supino';}
+   if(next==='spostato'||c.id==='ipokaliemia')delete q.k;
    if(c.id==='iperkaliemia'&&next==='spostato')s.state.ecg[1].k=5.9;
    s.opening=root.VisitaStorie.after(c,s);
    for(const k of Object.keys(s.measure))delete q[k];
    s.pose=null;
    ctx.bootStream();ctx.stream.ensure(3000);posture();lastV=null;lastPulse=null;
-   log('Nuova fase dello scenario','Rivaluta la persona. Le misure precedenti restano nella cronologia.','decorso');
+   log('Nuova fase dello scenario','Rivaluta la persona. Le misure precedenti restano nella cronologia. Il passaggio di fase è una sintesi didattica.','decorso');
+   if(next==='crollo'){
+    (s.outcomes??=[]).push({at:s.ms,text:'Con ipotensione e coinvolgimento destro il nitrato era controindicato. La riduzione del ritorno venoso può aggravare il calo di pressione. Riconosci il rischio prima della scelta e rivaluta subito circolo e coscienza.'});
+   }
    (s.outcomes??=[]).push({at:s.ms,text:s.state.txt||'Rivaluta i reperti disponibili.'});
    if(ctx.eco){echo.dispose();ctx.eco.remove();ctx.eco=null;}
   }else log('Rivalutazione richiesta','Nessun cambiamento fisiologico documentato per questa scelta.');
@@ -267,11 +292,16 @@ function create(ctx){
  function extension(){
   const a=s.extra,m=ext.modes[a.kind];
   $('#vsStage').innerHTML='<svg class="vs-map" viewBox="0 0 1000 680" tabindex="0" aria-label="Sedi aggiuntive"></svg>';
-  root.VisitaMappa.mount($('.vs-map'),s,()=>{},'extra');
+  root.VisitaMappa.mount($('.vs-map'),s,()=>{
+   $('#vsShiftExtra').disabled=!a.pads[a.sel];
+   $('#vsShiftExtra').textContent=a.move?'Tocca la nuova sede':'Sposta il contatto selezionato';
+  },'extra');
   $('aside').innerHTML=`<h3>${m.names.join(' · ')}</h3>
    <p>Sposta in ordine i cavi ${m.slots.map(i=>(s.aha?E.sites:E.iec)[i-2]).join(', ')} sui nuovi adesivi. Puoi trascinarli. Gli altri contatti restano nella sede attuale.</p>
    <p>Il montaggio standard resta memorizzato. Al ritorno potrai riutilizzarlo.</p>
+   <button id="vsShiftExtra" type="button" ${a.pads[a.sel]?'':'disabled'}>Sposta il contatto selezionato</button>
    ${btn('extend','Acquisisci aggiuntive','hot')} ${btn('ecg','Standard')} ${archiveLinks()}`;
+  $('#vsShiftExtra').onclick=e=>{a.move=!a.move;e.target.textContent=a.move?'Tocca la nuova sede':'Sposta il contatto selezionato';};
  }
  function extend(){
   if(s.paused||s.pending)return notice('Riprendi il tempo e attendi la fine di eventuali acquisizioni.');

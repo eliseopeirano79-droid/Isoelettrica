@@ -4,7 +4,7 @@
 'use strict';
 const specs={
  'inversione-elettrodi':{priority:['scheduled'],target:/sinusal|normale|nei limiti|fisiologic/,focus:'tecnica e calibrazione'},
- 'stemi-inferiore-vd':{priority:['urgent'],target:/inferior|infarto|stemi|coronar/,focus:'derivazioni inferiori, perfusione e destre',paths:{coronarie:'riperfusa'}},
+ 'stemi-inferiore-vd':{priority:['urgent'],target:/inferior|infarto|stemi|coronar/,focus:'derivazioni inferiori, perfusione e destre',paths:{coronarie:'riperfusa',nitrato:'crollo'}},
  'stemi-posteriore':{priority:['urgent'],target:/posterior|infarto|stemi|coronar/,focus:'segni reciproci e posteriori',paths:{coronarie:'riperfuso'}},
  'fa-rapida':{priority:['early','urgent'],target:/fibrill|\bfa\b/i,focus:'differenza fra frequenza elettrica e polso',paths:{frequenza:'controllata'}},
  bav3:{priority:['urgent'],target:/blocco|bav|dissocia/,focus:'testimone e indipendenza di P e QRS',paths:{stimolazione:'stimolato'}},
@@ -35,7 +35,7 @@ const specs={
  parete:{priority:['early','scheduled'],target:/parete|costocondr|muscolo/,focus:'riproducibilità del dolore e alternative urgenti'},
  'ripolarizzazione-precoce':{priority:['scheduled','early'],target:/ripolariz/,focus:'anamnesi e varianti'}
 };
-const choices={coronarie:'Percorso di riperfusione coronarica',stimolazione:'Valutazione per stimolazione cardiaca',drenaggio:'Valutazione per drenaggio pericardico',frequenza:'Strategia di controllo della frequenza',compressioni:'Inizia rianimazione e allerta équipe',polmonare:'Percorso di riperfusione polmonare',elettroliti:'Correzione monitorata delle perdite',membrana:'Protezione cardiaca in iperkaliemia',sangue:'Controllo della perdita e ripristino della volemia',osserva:'Osservazione e rivalutazione',specialista:'Valutazione specialistica',ritmo:'Percorso specialistico di ripristino del ritmo',cause:'Valutazione e correzione delle cause di QT lungo',febbre:'Gestione della febbre in ambiente monitorato',termico:'Percorso specialistico di riscaldamento',supporto:'Proseguimento della rianimazione avanzata',funzionale:'Recupera controllo funzionale già eseguito',followup:'Valutazione specialistica e controllo a una settimana'};
+const choices={nitrato:'Discussione di un nitrato per il dolore',coronarie:'Percorso di riperfusione coronarica',stimolazione:'Valutazione per stimolazione cardiaca',drenaggio:'Valutazione per drenaggio pericardico',frequenza:'Strategia di controllo della frequenza',compressioni:'Inizia rianimazione e allerta équipe',polmonare:'Percorso di riperfusione polmonare',elettroliti:'Correzione monitorata delle perdite',membrana:'Protezione cardiaca in iperkaliemia',sangue:'Controllo della perdita e ripristino della volemia',osserva:'Osservazione e rivalutazione',specialista:'Valutazione specialistica',ritmo:'Percorso specialistico di ripristino del ritmo',cause:'Valutazione e correzione delle cause di QT lungo',febbre:'Gestione della febbre in ambiente monitorato',termico:'Percorso specialistico di riscaldamento',supporto:'Proseguimento della rianimazione avanzata',funzionale:'Recupera controllo funzionale già eseguito',followup:'Valutazione specialistica e controllo a una settimana'};
 function extend(H){
  Object.assign(H.profiles,{
   iperkaliemia:['Lidia','Formicolii e debolezza','Mi sento sempre più debole.','Da quando ho saltato la dialisi, sento formicolii.','Non mi fa male il petto.','Non ho l’elenco.','I miei reni non funzionano, faccio dialisi.','Iperkaliemia','Il gradiente del potassio contribuisce al potenziale di riposo. L’alterazione può rallentare la conduzione. Verifica potassio e tracciato separatamente. La protezione cardiaca da sola non riduce il potassio.'],
@@ -55,7 +55,19 @@ function extraCases(catalog){
   catalog.splice(id==='stabile'?8:9,0,{id,name,title,opening,onset,negative,drugs,history,dx,why,person:{sesso,eta},initial,states:{arrivo:initial},steps:[]});
  }
 }
+// Il K nella configurazione dopo stabilizzazione della membrana è un
+// parametro morfologico. Il laboratorio conserva il valore del prelievo.
+function potassium(c,s){
+ if(c.id==='iperkaliemia')return s.phase>1?5.9:7.4;
+ if(c.id==='ipokaliemia'&&!s.phase)return 2.3;
+ return null;
+}
+function confirmLab(result,value,unit){
+ const m=/^([0-9]+(?:,[0-9]+)?) mmol\/L/.exec(result||'');
+ return !!m&&unit==='mmol/L'&&/^\d+(?:[.,]\d+)?$/.test(value.trim())&&Number(m[1].replace(',','.'))===Number(value.trim().replace(',','.'));
+}
 function next(c,s,choice){
+ if(c.id==='stemi-inferiore-vd'&&s.stage==='crollo'&&choice==='coronarie')return 'riperfusa';
  if(c.id==='arresto-fv'&&s.phase===1&&choice==='supporto')return 'rosc';
  if(c.id==='pea-ipovolemia'&&s.phase===1&&choice==='sangue')return 'rosc';
  if(c.id==='iperkaliemia'&&s.phase===1&&choice==='elettroliti')return 'spostato';
@@ -84,6 +96,6 @@ function evaluate(s,c){
  ];
  return {result,focus:spec?.focus,improve:result.filter(r=>!r[1]).slice(0,3),corrected:own.length>1&&own.some(r=>r.repeat)&&!last.repeat};
 }
-const api={specs,choices,next,evaluate,extend,extraCases};
+const api={specs,choices,next,evaluate,extend,extraCases,potassium,confirmLab};
 if(typeof module!=='undefined')module.exports=api;else{root.VisitaPercorsi=api;extend(root.VisitaStorie);}
 })(globalThis);

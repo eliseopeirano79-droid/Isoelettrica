@@ -51,7 +51,7 @@ function mount(svg,s,change,mode='ecg'){
   const labels=s.aha?E.sites:E.iec,colors=E.colors[+!!s.aha];
   let marks='';
   pads.forEach((p,i)=>{
-   const w=p.wire,sel=s.sel===i||s.wire!=null&&w===s.wire,fill=w==null?'#e7ebed':colors[w];
+   const w=extra?root.VisitaExtensions.modes[s.extra.kind].slots[i]-2:p.wire,sel=extra?s.extra.sel===i:s.sel===i||s.wire!=null&&w===s.wire,fill=w==null?'#e7ebed':colors[w];
    if(sel&&w!=null)marks=`<path d="M${p.x} ${p.y} Q${p.x} 640 500 672" fill="none" stroke="${fill}" stroke-width="5"/>`+marks;
    marks+=`<g transform="translate(${p.x} ${p.y})"><circle r="23" fill="#f3f6f7" stroke="${sel?'#60d7ff':'#244254'}" stroke-width="${sel?5:2}"/>
     <circle r="18" fill="${fill}"/><text y="6" text-anchor="middle" fill="${['#141926','#171e2b','#111725','#438fd9','#a77552'].includes(fill)?'white':'#10202d'}" font-size="${extra?14:17}" font-weight="700">${extra?s.extra.names[i]:w==null?i+1:labels[w]}</text></g>`;
@@ -65,7 +65,9 @@ function mount(svg,s,change,mode='ecg'){
   if(p.y<0||p.y>646||p.x<0||p.x>1000)return;
   if(!isECG&&!extra){s.tip=p;paint();change('punta',move);return;}
   if(extra){
-   if(i!=null)Object.assign(pads[i],p);else if(pads.length<s.extra.names.length)pads.push(p);
+   if(i!=null){Object.assign(pads[i],p);s.extra.sel=i;}
+   else if(s.extra.move&&pads[s.extra.sel]){Object.assign(pads[s.extra.sel],p);s.extra.move=false;}
+   else if(pads.length<s.extra.names.length){s.extra.sel=pads.length;pads.push(p);}
   }else if(s.wire!=null){
    if(i==null)return;
    E.connect(pads,i,s.wire);
@@ -87,7 +89,7 @@ function mount(svg,s,change,mode='ecg'){
   if(drag?.id!==e.pointerId)return;
   const p=point(e);
   if(Math.hypot(p.x-drag.p.x,p.y-drag.p.y)>6)drag.moved=true;
-  if(drag.moved&&s.wire==null&&(drag.i!=null||(!isECG&&!extra)))apply(p,drag.i,true);
+  if(drag.moved&&(!isECG||s.wire==null)&&(drag.i!=null||(!isECG&&!extra)))apply(p,drag.i,true);
  };
  svg.onpointerup=e=>{
   if(drag?.id!==e.pointerId)return;

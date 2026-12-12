@@ -90,13 +90,13 @@ test('Tutti gli scenari · le biforcazioni sono reali e la risposta non recita i
    const key=P.next(c,{phase:0},a);
    if(!key)continue;
    n++;
-   const s={state:c.states[key],phase:1};
+   const s={state:c.states[key],stage:key,phase:1};
    assert.notEqual(H.after(c,s),s.state.txt);
    assert.notEqual(H.answer(c,s,'Come si sente adesso?')[1],s.state.txt);
    assert.doesNotMatch(H.after(c,s),/QRS|ritmo sinusale|blocco|cardioversione|elettrocardio/i);
   }
  }
- assert.equal(n,26);
+ assert.equal(n,27);
 });
 test('Colloquio · circostanze, aderenza, allergie e testimone sono indipendenti',()=>{
  for(const c of list.slice(0,8)){
@@ -135,4 +135,30 @@ test('Fonendoscopio · inviluppi deterministici, campana e variabilità fra batt
  const a=audio(1200);
  assert.deepEqual(a,audio(1200));assert.notDeepEqual(a,audio(1700));assert.notDeepEqual(a,audio(1200,true));
  assert.ok(a.slice(0,360).every(t=>t===0));assert.ok(a.every(t=>Number.isFinite(t)&&Math.abs(t)<1));
+});
+
+test('Rumore sulle posteriori · riferimento di Wilson, contatto, arti invertiti e sorgente intatta',t=>{
+ const h=app();t.after(h.close);
+ const s=E.source(h.w.ISO_APP,list[2].initial.ecg,482),m=R.modes.posteriori;
+ const a={...R.begin('posteriori'),mount:E.clean(),pads:m.centres.map(([x,y])=>({x,y})),art:{}};
+ const read=()=>R.acquire(s,3000,a,engine);
+ const base=read();Object.assign(a.art,{rete:true,deriva:true,tremore:true,movimento:true});
+ a.mount[7].contact='debole'; E.connect(a.mount,0,1);
+ const r=read(),clean=E.freeze(s,3000),std=E.acquire(clean,a.mount,a.art,engine);
+ assert.ok(r.repeat);assert.equal(r.unavailable.length,0);
+ for(let i=9;i<12;i++){
+  for(let j=0;j<5000;j++)assert.ok(Math.abs((r.leads[i][j]-base.leads[i][j])-(std.leads[i][j]-clean.leads[i][j]))<1e-10);
+ }
+ for(let i=0;i<9;i++)assert.deepEqual(r.leads[i],std.leads[i]);
+ a.art={};a.mount=E.clean();assert.deepEqual(read().leads,base.leads);
+});
+test('Prelievo, unità e opzione avversa con rivalutazione',()=>{
+ const c=list[13],s={phase:0},inf=list[1];
+ assert.equal(P.potassium(c,s),7.4);s.phase++;assert.equal(P.potassium(c,s),7.4);
+ s.phase++;assert.equal(P.potassium(c,s),5.9);
+ for(const [x,u,ok] of [['7,4','mmol/L',true],[' 7.4 ','mmol/L',true],['7.4','mg/dL',false],['74','mmol/L',false],['7,4','mmHg',false]])
+  assert.equal(P.confirmLab('7,4 mmol/L · riferimento',x,u),ok);
+ const stage=P.next(inf,{phase:0},'nitrato');
+ assert.equal(stage,'crollo');assert.equal(P.next(inf,{phase:1,stage},'coronarie'),'riperfusa');
+ assert.equal(P.next(inf,{phase:1,stage:'riperfusa'},'coronarie'),null);
 });

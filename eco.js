@@ -354,7 +354,7 @@ function contrazione(f) {
    ricavate in modo indipendente l'una dall'altra (tests/eco.test.cjs). */
 const LUNGHEZZA_VS_CM = 8;
 /* finestra parasternale: cm a sinistra della linea mediana, cm sopra il centro del cuore */
-const FINESTRA = { plax: [2.5, 0], 'psax-ao': [3, -2], 'psax-mv': [2, -0.5], 'psax-pm': [1.5, 2], 'psax-ap': [5, -3.5] };   // scelte minimizzando i raggi bloccati dalle coste (tests/eco.test.cjs)
+const FINESTRA = { plax: [3, -.5], 'psax-ao': [3, -2], 'psax-mv': [2, -0.5], 'psax-pm': [1.5, 2], 'psax-ap': [5, -3.5] };   // scelte minimizzando i raggi bloccati dalle coste (tests/eco.test.cjs)
 function torace(G) {
   const u = G.L / 8.5, cm = assi(G).Lc / LUNGHEZZA_VS_CM, hc = mul(add(add(G.cLV, G.cRV), add(G.cLA, G.cRA)), 0.25);
   /* misure prese dallo scheletro e dalla cute di Z-Anatomy, nella stessa scena del cuore
@@ -1054,7 +1054,7 @@ function avvia() {
       $('#ecoProf').value = profonditaAuto;
       $('#ecoProfV').textContent = 'auto · ' + profonditaAuto + ' cm';
     }
-    guidaUI(); scala(); calcolaOmbre(); sporco3d=true; if (ventaglio) posaVentaglio();
+    scala(); calcolaOmbre(); guidaUI(); sporco3d=true; if (ventaglio) posaVentaglio();
   }
   function aggiornaEtichette(c) {
     /* etichette: baricentro della sezione realmente visibile di ogni camera (cade nella cavità) */
@@ -1277,14 +1277,14 @@ function avvia() {
     cx.font = '500 ' + Math.round(px * 0.85) + 'px system-ui,sans-serif'; cx.fillStyle = 'rgba(255,255,255,.6)'; cx.textAlign = 'right'; cx.textBaseline = 'middle';
     for (let i = 5; i <= profCm; i += 5) cx.fillText(String(i), W - 26, oy + i * cmS);
     cx.textBaseline = 'top'; cx.fillText('Profondità ' + profCm.toFixed(0) + ' cm', W - 10, 8 + px * 1.4);
-    if(!bedside) { const fe = frazione(contr, G.q.acin); cx.textAlign = 'left'; cx.fillStyle = 'rgba(255,217,94,.9)'; cx.fillText('FE simulata ≈ ' + Math.round(fe * 100) + '% · ' + classeFE(fe), 10, 8 + px * 1.4);
+    if(!bedside&&contatto>=35) { const fe = frazione(contr, G.q.acin); cx.textAlign = 'left'; cx.fillStyle = 'rgba(255,217,94,.9)'; cx.fillText('FE simulata ≈ ' + Math.round(fe * 100) + '% · ' + classeFE(fe), 10, 8 + px * 1.4);
       if (G.q.vers) { cx.fillStyle = 'rgba(255,255,255,.75)'; cx.fillText('Versamento ' + G.q.vers + ' mm', 10, 8 + px * 2.7); } }
     cx.font = '600 ' + px + 'px system-ui,-apple-system,sans-serif'; cx.textBaseline = 'top'; cx.fillStyle = 'rgba(255,255,255,.85)';
     const v = VISTE.find(x => x.id === idVista); cx.textAlign = 'left'; cx.fillText(allineata ? v.nome : 'Sonda libera · bersaglio ' + v.breve, 10, 8);
     cx.textAlign = 'right'; cx.textBaseline = 'top'; cx.fillText(Math.round(fc) + '/min', W - 10, 8);
     /* repere dello schermo */
     cx.beginPath(); cx.arc(ox + Math.sin(MEZZO) * 26 + 10, oy + 4, 4, 0, 7); cx.fillStyle = '#6fd3ff'; cx.fill();
-    if (etichette) scritte(c, px);
+    if (etichette&&contatto>=35) scritte(c, px);
     if (colore){
       const b=root.EcoColor.box(colorSettings);cx.save();cx.strokeStyle='#78acb7';cx.lineWidth=1;cx.setLineDash([4,4]);
       cx.strokeRect(b.x*W,b.y*H,b.w*W,b.h*H);
@@ -1972,6 +1972,10 @@ function avvia() {
       : mmodo ? 'M-mode: la linea tratteggiata è il fascio campionato nel tempo (sotto). Tocca l’immagine per spostarla. In asse lungo, attraverso le punte mitraliche, mostra setto, cavità e parete posteriore che si avvicinano in sistole.' : '';
   }
   /* guida verso la proiezione bersaglio, sopra l'immagine */
+  function ostruzione(){
+    const middle=coste&&ombre?ombre.subarray(NB/3,2*NB/3):null;
+    return middle?middle.reduce((n,r)=>n+(r<P.prof*.6?1:0),0)/middle.length:0;
+  }
   function guidaUI() {
     const el = $('#ecoGuida'); if (!el || !P || !bersP) return; const g = guida(P, bersP, G.Tr);
     if (passaggioApicale) {
@@ -2004,6 +2008,8 @@ function avvia() {
         g.dettaglio = 'Controlla che la profondità includa la base del cuore. Regola il ventaglio finché il piano attraversa il centro dell’anello.';
       }
     }
+    if(contatto<35){g.ok=false;g.titolo='Contatto insufficiente';g.dettaglio='Ripristina l’appoggio della sonda prima di orientarla.';}
+    else if(ostruzione()>.6){g.ok=false;g.titolo='Ombra costale';g.dettaglio='Scorri verso lo spazio intercostale adiacente.';}
     if (esercizio && g.ok) { esercizio = false; g.titolo = 'Trovata! Proiezione allineata'; g.dettaglio = casoAvviato ? 'Acquisisci il fotogramma per conservarlo nel caso.' : 'Ottimo. Premi «Allenati» per un’altra prova o scegli un’altra proiezione.'; }
     allineata = g.ok;
     el.innerHTML = '<b>' + esc(g.titolo) + '</b><span>' + esc(g.dettaglio) + '</span>'; el.classList.toggle('ok', g.ok);
@@ -2101,7 +2107,7 @@ function avvia() {
   $('#ecoStrati').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (!b) return; const on = !b.classList.contains('on'); b.classList.toggle('on', on); if (b.dataset.s === 'fantasma') { fantasma = on; sporco3d = true; guidaUI(); } else strato(b.dataset.s, on); });
   $('#ecoQuadri').addEventListener('click', e => { const b = e.target.closest('button'); if (b) scegliQuadro(b.dataset.q); });
   $('#ecoEt').addEventListener('click', e => { etichette = !etichette; e.target.classList.toggle('on', etichette); }); $('#ecoEt').classList.add('on');
-  $('#ecoOssa').addEventListener('click', e => { coste = !coste; e.target.classList.toggle('on', coste); }); $('#ecoOssa').classList.add('on');
+  $('#ecoOssa').addEventListener('click', e => { coste = !coste; guidaUI(); e.target.classList.toggle('on', coste); }); $('#ecoOssa').classList.add('on');
   $('#ecoPausa').addEventListener('click', e => { pausa = !pausa; e.target.textContent = pausa ? 'Riprendi' : 'Pausa'; });
   function fermaFase(f) { fase = f; pausa = true; $('#ecoPausa').textContent = 'Riprendi'; }
   $('#ecoTD').addEventListener('click', () => fermaFase(0));
@@ -2123,7 +2129,7 @@ function avvia() {
     azzeraMM();sporcoP=true;
   });
   $('#ecoContatto').addEventListener('input',e=>{
-    contatto=+e.target.value;$('#ecoContattoV').textContent=contatto+'%';azzeraMM();cwT=0;
+    contatto=+e.target.value;$('#ecoContattoV').textContent=contatto+'%';azzeraMM();cwT=0;guidaUI();
   });
   $('#ecoGua').addEventListener('input', e => { guadagno = +e.target.value; $('#ecoGuaV').textContent = (guadagno > 0 ? '+' : '') + guadagno; });
   $('#ecoCal').addEventListener('click', e => { calibro = !calibro; e.target.classList.toggle('on', calibro); if (calibro) { pausa = true; $('#ecoPausa').textContent = 'Riprendi'; } else misure = []; aiuto(); });
@@ -2254,7 +2260,10 @@ function avvia() {
   }
   function acquisisciCaso() {
     if (!casoAvviato || sporcoP || !P || !bersP || !allineata) return null;
-    disegna(); return $('#ecoTela').toDataURL('image/jpeg', .9);
+    disegna();
+    const q=evidence();
+    if(!q.ok){$('#ecoGuida').classList.remove('ok');$('#ecoGuida').textContent=q.msg+' '+q.hint;return null;}
+    return $('#ecoTela').toDataURL('image/jpeg', .9);
   }
   // API di acquisizione. Il laboratorio legge la stessa sezione e gli stessi
   // campioni del letto. Il congelamento locale non arresta il paziente.
@@ -2295,12 +2304,27 @@ function avvia() {
       const w=sub(p,P.o),x=dot(w,P.u),y=dot(w,P.d);
       return Math.abs(dot(w,P.n))/G.Tr.cm<tol&&y>0&&Math.abs(x)<Math.tan(MEZZO)*y&&Math.hypot(x,y)<P.prof;
     }
-    const labels=posEt.filter(([,x,y])=>y>0&&Math.abs(x)<Math.tan(MEZZO)*y&&Math.hypot(x,y)<P.prof).map(e=>e[0]);
-    if(sezione.some(s=>/^Aortic arch/.test(s.nome)&&s.catene.some(ch=>ch.p.length>30&&inside(Array.from(ch.p.slice(0,3)),.1))))labels.push('Arco');
+    // Un'ombra può coprire il centro ma lasciare leggibile la parete.
+    // Verifica anche le catene della struttura, non le etichette del preset.
+    function visibleStructure([key,x,y]){
+      if(!sezioni.visibile(x,y,P,MEZZO,null))return false;
+      if(sezioni.visibile(x,y,P,MEZZO,coste&&ombre))return true;
+      const name={VS:'Left ventricle',VD:'Right ventricle',AS:'Left atrium',AD:'Right atrium',Ao:'Ascending aorta',AP:'Pulmonary trunk',VCI:'Inferior vena cava'}[key];
+      const section=sezione.find(a=>a.nome.startsWith(name));
+      if(!section)return false;
+      let seen=0,total=0;
+      for(const {p} of section.catene)for(let j=0;j<p.length;j+=3){
+        const w=sub([p[j],p[j+1],p[j+2]],P.o);
+        total++;
+        if(sezioni.visibile(dot(w,P.u),dot(w,P.d),P,MEZZO,ombre))seen++;
+      }
+      return seen>=6&&seen/total>=.2;
+    }
+    const labels=contatto<35?[]:posEt.filter(visibleStructure).map(e=>e[0]);
+    if(contatto>=35&&sezione.some(s=>/^Aortic arch/.test(s.nome)&&s.catene.some(ch=>ch.p.length>30&&inside(Array.from(ch.p.slice(0,3)),.1))))labels.push('Arco');
     const signal=!!sangue?.some(x=>x>0)&&sezione.some(s=>s.catene.some(ch=>ch.p.length>30));
     const angle=Math.acos(Math.min(1,Math.abs(dot(P.n,norm(cross(bersP.d,bersP.u))))))*180/Math.PI;
-    const middle=coste&&ombre?ombre.subarray(NB/3,2*NB/3):null;
-    const obstruction=middle?middle.reduce((n,r)=>n+(r<P.prof*.6?1:0),0)/middle.length:0;
+    const obstruction=ostruzione();
     const quality=root.EcoPratica.quality({id:idVista,labels,apex:inside(a.apE,.75),annulus:inside(a.mi,.95),angle,signal,rot,fan,incl,contact:contatto,obstruction});
     if(bedside?.valve&&quality.ok){
       const valve=valvoleAttuali.find(v=>v.nome===bedside.valve);

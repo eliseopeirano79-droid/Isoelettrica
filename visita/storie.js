@@ -68,6 +68,7 @@ const details={
 };
 function after(c,s){
  if(s.state.pz?.cosc==='incosciente')return 'La persona non risponde.';
+ if(s.stage==='crollo')return 'Mi sento… molto debole.';
  if(['stemi-anteriore','stemi-inferiore-vd','stemi-posteriore','nstemi-diffuso','de-winter','pericardite'].includes(c.id))return 'Adesso il dolore è passato.';
  if(c.id==='fa-rapida')return 'Mi sembra che corra meno. Lo sento ancora andare per conto suo.';
  if(c.id==='tpsv')return 'Ora mi sento meglio.';

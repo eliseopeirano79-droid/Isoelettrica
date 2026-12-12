@@ -17,26 +17,37 @@ function acquire(stream,start,trial,engine=root.ECG){
  // Un montaggio non definito agli arti non consente di usare il modello
  // semplificato di Wilson. Le permutazioni di R,L,F ne conservano la media.
  const ref=rec.map.slice(0,4);
- const valid=ref[2].i===2&&new Set(ref.map(p=>p.i)).size===4&&ref.every(p=>p.i>=0&&p.i<4&&!p.weak);
+ const valid=ref[2].i===2&&new Set(ref.map(p=>p.i)).size===4&&ref.every(p=>p.i>=0&&p.i<4);
  const angular=m.angles?.map((ang,i)=>[Math.cos(ang*Math.PI/180)*m.gain[i],Math.sin(ang*Math.PI/180)*m.gain[i]]);
- const fields=m.centres.map(([x,y],i)=>{
+ const weak=[],noise=new Float64Array(12),aux=E.noiseModel(seg,art);
+ const fields=m.centres.map((_,i)=>{
   const p=pads[i],wire=m.slots[i]-2;
   labels[m.slots[i]]=m.names[i];
   const site=p?m.centres.findIndex(([u,v])=>Math.hypot(u-p.x,v-p.y)<=30):-1;
   const connected=mount.find(a=>a.wire===wire);
-  if(!valid||!connected||connected.contact!=='ok'||site<0||art.movimento||art.rete||art.deriva||art.tremore){
-   reasons.push(!valid?'Riferimento degli arti non modellato':!connected||connected.contact!=='ok'?'Collegamento insufficiente':site<0?'Sede fuori modello':'Artefatto non modellato per la proiezione');
+  weak[i]=connected?.contact==='debole';
+  if(!valid||!connected||connected.contact==='off'||site<0){
+   reasons.push(!valid?'Riferimento degli arti non modellato':!connected||connected.contact==='off'?'Collegamento insufficiente':'Sede fuori modello');
    series.push(null);return -1;
   }
-  reasons.push(site!==i?'Sede di '+m.names[site]:'');series.push(new Float64Array(10*E.fs));return site;
+  reasons.push([site!==i?'Sede di '+m.names[site]:'',weak[i]?'Contatto instabile':''].filter(Boolean).join(' · '));series.push(new Float64Array(10*E.fs));return site;
  });
  for(let j=0;j<E.fs*10;j++){
-  if(angular)stream.vec(start+j*1000/E.fs,vec);
+  const t=start+j*1000/E.fs;
+  if(angular)stream.vec(t,vec);
+  // Solo il residuo dei disturbi sulle nuove posizioni. Le altre nove
+  // o dieci derivazioni rimangono i campioni già acquisiti dalla macchina.
+  if(art.rete||art.tremore||art.deriva){
+   noise.fill(0);engine.Stream.prototype.artefattiLead.call(aux,t,noise);
+  }
+  let drift=0;
+  for(const k of [0,1,3])if(ref[k].weak||art.movimento&&k===1)drift+=E.disturbance(t,k)/3;
   fields.forEach((site,i)=>{
    if(site<0)return;
    if(angular){
     const [x,z]=angular[site];series[i][j]=(x*vec[0]+z*vec[2])*stream.amp;
    }else series[i][j]=site===0?.55*seg.leads[6][j]-.06:.60*seg.leads[7][j]-.05;
+   series[i][j]+=noise[m.slots[site]]-drift+(weak[i]?E.disturbance(t,m.slots[i]-2):0);
   });
  }
  m.slots.forEach((slot,i)=>rec.leads[slot]=series[i]);

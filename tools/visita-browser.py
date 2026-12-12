@@ -4,6 +4,9 @@ from pathlib import Path
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 class Handler(SimpleHTTPRequestHandler):
+    site=os.environ.get('VISITA_PRECEDENTE','.') if '--aggiorna' in sys.argv else '.'
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,directory=self.site,**kwargs)
     def log_message(self,*a): pass
 out=Path(os.environ.get('OUT','/tmp/visita-48'))
 out.mkdir(exist_ok=True,parents=True)
@@ -89,6 +92,68 @@ def mitral():
     p.locator('#vsCheck').check();do('decide');do('exam');do('measure-pa')
     assert '115/70' in p.locator('#vs aside').inner_text()
     print('Transizione e rivalutazione OK')
+
+def safety():
+    def choose(action):
+        p.locator('#vsChoice').select_option(action)
+        p.locator('#vsCheck').check()
+    def read_lab():
+        do('order-k');do('skip')
+        return p.locator('#vsStage').inner_text()
+    goto(13);do('plan')
+    assert '7,4 mmol/L' in read_lab()
+    choose('membrana')
+    p.fill('#vsK','7,4');p.select_option('#vsUnits','mg/dL');do('decide')
+    assert 'unità' in p.locator('#vs .vs-notice').inner_text()
+    p.select_option('#vsUnits','mmol/L');do('decide')
+    assert 'QRS' not in p.locator('#vs').inner_text()
+    assert read_lab().count('7,4 mmol/L')==2
+    choose('elettroliti');p.fill('#vsK','7.4');p.select_option('#vsUnits','mmol/L');do('decide')
+    assert '5,9' not in p.locator('#vs').inner_text()
+    assert '5,9 mmol/L' in read_lab()
+    snap('30-prelievi')
+    do('list');goto(1);do('exam');do('measure-circ')
+    size=p.locator('#vs aside').inner_text()
+    p.locator('#vsCuff').select_option(index=0 if '25 cm' in size else 1 if '31 cm' in size else 2)
+    do('measure-pa');do('plan')
+    choose('nitrato');p.select_option('#vsRisk','reject');do('decide')
+    do('exam');do('measure-pa')
+    assert '85/55' in p.locator('#vs aside').inner_text()
+    do('plan');choose('nitrato');p.select_option('#vsRisk','try');do('decide')
+    assert '60/35' not in p.locator('#vs').inner_text()
+    do('help');do('exam');do('measure-pa');do('measure-cosc')
+    assert '60/35' in p.locator('#vs aside').inner_text()
+    do('plan');choose('coronarie');do('decide')
+    do('exam');do('measure-pa');do('review');do('finish')
+    assert 'controindicato' in p.locator('#vsStage').inner_text()
+    print('Unità, tre prelievi, rischio, esito avverso e recupero OK')
+
+def simultaneous():
+    goto(7);mount()
+    do('eco')
+    p.locator('#vsClipState').get_by_text('Atlante generico',exact=False).wait_for(timeout=90000)
+    f=p.frame_locator('#vs iframe')
+    f.locator('summary').filter(has_text='Immagine e misure').click()
+    f.locator('#ecoCW').click()
+    do('ecg');do('record');do('eco')
+    do('clip')
+    p.locator('#vsClipState').get_by_text('Salvataggio',exact=False).wait_for(timeout=18000)
+    p.locator('#vs nav').get_by_text('Fogli · 1',exact=True).wait_for(timeout=18000)
+    do('review');do('finish')
+    p.locator('#vsStage summary').first.click()
+    do('beat-0')
+    scrub=p.locator('#vsScrub')
+    # Cerca con la tastiera una posizione coperta dalla clip, poi una esterna.
+    scrub.focus();scrub.press('Home')
+    for j in range(7):
+        if 'Stesso intervallo' in p.locator('#vsEchoBeat').inner_text():break
+        scrub.press('PageUp')
+    assert 'Stesso intervallo' in p.locator('#vsEchoBeat').inner_text()
+    assert p.locator('#vsEchoBeat img').count()==2
+    snap('29-sincrono')
+    scrub.press('End')
+    assert 'per fase' in p.locator('#vsEchoBeat').inner_text()
+    print('ECG, toni e Doppler · intervallo condiviso e confronto per fase OK')
 
 def contours():
     import math
@@ -316,6 +381,30 @@ def duty():
     do('reveal');assert p.locator('#vsClues').is_visible()
     snap('19-turno')
     print('Turno e confronto OK')
+def upgrade():
+    assert Handler.site!='.', 'Serve la directory 48.0.0 in VISITA_PRECEDENTE'
+    p.wait_for_function("!!navigator.serviceWorker.controller",timeout=60000)
+    assert 'isoelettrica-v48.0.0' in p.evaluate('caches.keys()')
+    goto(0);mount(True);record(True)
+    do('save')
+    p.locator('#vs .vs-notice').get_by_text('Visita salvata',exact=False).wait_for()
+    Handler.site='.'
+    p.locator('#credit').click()
+    p.locator('#updGo').wait_for(timeout=90000)
+    with p.expect_navigation(wait_until='load',timeout=40000):
+        p.locator('#updGo').click()
+    cache=p.evaluate('caches.keys()')
+    assert 'isoelettrica-v48.1.0' in cache and 'isoelettrica-v48.0.0' not in cache
+    p.context.set_offline(True)
+    p.reload(wait_until='load')
+    p.locator('#nav [data-v=casi]').click()
+    p.locator('#apriVisita').click()
+    goto(0,resume=True);do('fogli')
+    p.locator('#vsSheets canvas').first.wait_for()
+    assert p.locator('.vs-feedback').count()
+    do('ecg');connect(0,0);record(False)
+    assert p.locator('#vsSheets canvas').count()==2
+    print('Aggiornamento esplicito 48.0 → 48.1, foglio A conservato, correzione B offline OK')
 def offline():
     p.wait_for_function("!!navigator.serviceWorker.controller",timeout=60000)
     print('cache',p.evaluate('caches.keys()'))
@@ -346,7 +435,10 @@ def run():
     if '--offline' in sys.argv:return offline()
     p.locator('#nav [data-v=casi]').click()
     p.locator('#apriVisita').click()
+    if '--aggiorna' in sys.argv:return upgrade()
     if '--light' in sys.argv:p.locator('#vsLite').check()
+    if '--sicurezza' in sys.argv:return safety()
+    if '--sincrono' in sys.argv:return simultaneous()
     if '--simpson' in sys.argv:return contours()
     if '--percorsi' in sys.argv:return parcours()
     if '--manuale' in sys.argv:return manual()

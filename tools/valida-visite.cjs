@@ -15,7 +15,7 @@ function validate(list,A){
   assert.ok(c.person.eta>=18&&c.title&&c.dx&&c.why,c.id);
   const seen=new Set(),pending=[[c.initial,0]];
   while(pending.length){
-   const [st,phase]=pending.shift();
+   const [st,phase,stage]=pending.shift();
    if(seen.has(st))continue;seen.add(st);n++;
    assert.ok(st?.pz&&typeof st.pz.polso==='boolean',c.id);
    assert.ok(A.byId[st.ecg[0]]&&st.ecg[0]!=='inv-braccia',c.id+' · sorgente '+st.ecg[0]);
@@ -26,10 +26,10 @@ function validate(list,A){
    const v=[],out=[];stream.vec(3024,v);stream.leads(3024,v,out);
    assert.ok(out.length>=12&&out.slice(0,12).every(Number.isFinite),c.id+' · segnale');
    for(const action of Object.keys(P.choices)){
-    const dest=P.next(c,{phase},action);
+    const dest=P.next(c,{phase,stage},action);
     if(!dest)continue;
     assert.ok(Object.hasOwn(c.states,dest),c.id+' · stato '+dest);
-    pending.push([c.states[dest],phase+1]);
+    pending.push([c.states[dest],phase+1,dest]);
    }
   }
   for(const [a,d] of Object.entries(P.specs[c.id]?.paths||{})){

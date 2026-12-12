@@ -61,10 +61,16 @@ function freeze(stream,t){
 /* Gauge RA=0. I potenziali cutanei precordiali sono riferiti a Wilson.
  * Invertendo attivi e precordiali si ricalcola anche Wilson. RL non è un
  * ingresso di misura. Per gli scambi con RL non si postula RL=LL. */
+function disturbance(t,k){
+ return (.22*Math.sin(.046*t+k)+.14*Math.sin(.31*t))*Math.max(0,Math.sin(.003*t+k));
+}
+function noiseModel(seg,art){
+ return {cfg:{artefatti:{rete:art.rete?.10:0,deriva:art.deriva?.13:0,tremore:art.tremore?.17:0}},np:seg.np};
+}
 function acquire(seg,pads,art={},engine=root.ECG){
  const {map,issue}=inspect(pads);
  const unavailable=new Set(), output=names.map(()=>new Float64Array(length));
- const aux={cfg:{artefatti:{rete:art.rete?.10:0,deriva:art.deriva?.13:0,tremore:art.tremore?.17:0}},np:seg.np};
+ const aux=noiseModel(seg,art);
  const neutral=map[2].i===2, badNeutral=!neutral&&map[2].type!=='assente';
  const noisy=art.rete||art.deriva||art.tremore;
  const raw=[], skin=[], wire=[];
@@ -80,7 +86,7 @@ function acquire(seg,pads,art={},engine=root.ECG){
    const m=map[k];
    let u=m.i<0?NaN:skin[m.i];
    if(m.type==='alta')u=W+(m.i===4?.55*raw[6]-.06:.60*raw[7]-.05);
-   if(m.weak||art.movimento&&k===1)u+=(.22*Math.sin(.046*t+k)+.14*Math.sin(.31*t))*Math.max(0,Math.sin(.003*t+k));
+   if(m.weak||art.movimento&&k===1)u+=disturbance(t,k);
    wire[k]=u;
   }
   const [r,l,,f]=wire, w=(r+l+f)/3;
@@ -98,6 +104,6 @@ function correction(pads,wire){
  if(target<0) return null;
  connect(p,target,wire);return p;
 }
-const api={fs,names,sites,iec,colors,centres,refs,clean,connect,locate,source,freeze,acquire,correction};
+const api={fs,names,sites,iec,colors,centres,refs,clean,connect,locate,source,freeze,acquire,correction,disturbance,noiseModel};
 if(typeof module!=='undefined') module.exports=api;else root.VisitaECG=api;
 })(globalThis);
