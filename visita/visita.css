@@ -80,7 +80,22 @@
 .vs .vs-paperbar{display:none}
 .vs aside label select,.vs-index select{width:auto}
 .vs .vs-wires button{width:100%}
-.vs-beat{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:20px;align-items:center}
+.vs[data-page=beat] .vs-beat-board{width:min(1360px,100%);padding:4px}
+.vs-beat-board>p{max-width:none}
+.vs-cycle{display:grid;gap:14px;align-items:start}
+.vs-cycle>*{min-width:0}
+.vs-beat{display:grid;grid-template-columns:minmax(155px,36%) 1fr;gap:12px;align-items:center}
+.vs-beat p{font-variant-numeric:tabular-nums}
+#vsEvents button:disabled{opacity:.5}
+#vsEchoBeat img{display:block;margin-bottom:6px}
+@media(min-width:1050px){
+ .vs-cycle.with-echo{grid-template-columns:minmax(0,1.46fr) minmax(360px,1fr)}
+}
+@media(max-width:570px){
+ .vs-beat{grid-template-columns:1fr}
+ #vsEvents{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+ #vsEvents button{padding-inline:3px}
+}
 .vs-beat img,.vs-report img{width:100%;border-radius:14px;max-height:380px;object-fit:contain;background:#071019}
 #vsWaves,#vsMonitor{background:#071720;border-radius:12px;width:100%;padding:8px;box-sizing:border-box}
 #vsScrub,#vsPeriTime{width:100%;accent-color:var(--accent)}

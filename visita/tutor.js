@@ -38,7 +38,7 @@ async function run(ctx){
  const timer=setTimeout(()=>job?.abort(),60000);
  try{
   out.textContent='Verifico il server locale…';
-  const {ServerRuntime}=await import('./runtime.mjs?v=48.1.0');
+  const {ServerRuntime}=await import('./runtime.mjs?v=48.1.1');
   signal.throwIfAborted();let answer='';
   const msg=review?'Spiega in italiano solo il meccanismo già descritto. Non aggiungere diagnosi, dosi o consigli.':
    'Scegli una sola domanda ancora utile. Rispondi con il solo numero. '+follow.map((x,i)=>(i+1)+' '+x).join(' ');

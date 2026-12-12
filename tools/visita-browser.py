@@ -133,6 +133,10 @@ def simultaneous():
     do('eco')
     p.locator('#vsClipState').get_by_text('Atlante generico',exact=False).wait_for(timeout=90000)
     f=p.frame_locator('#vs iframe')
+    f.locator('summary').filter(has_text='Orientamento e profondità').click()
+    fan=f.locator('#ecoFan')
+    fan.click(position={'x':fan.bounding_box()['width']/2,'y':fan.bounding_box()['height']/2})
+    assert abs(float(fan.input_value()))<1
     f.locator('summary').filter(has_text='Immagine e misure').click()
     f.locator('#ecoCW').click()
     do('ecg');do('record');do('eco')
@@ -150,7 +154,43 @@ def simultaneous():
         scrub.press('PageUp')
     assert 'Stesso intervallo' in p.locator('#vsEchoBeat').inner_text()
     assert p.locator('#vsEchoBeat img').count()==2
+    # La riproduzione a metà velocità segue il tempo dell'AudioContext.
+    def event(key):
+        p.locator('#vsEvents [data-beat="'+key+'"]').click()
+        return int(scrub.input_value())
+    if int(scrub.input_value())==0:event('next')
+    start=event('qrs')
+    assert 'attivazione elettrica' in p.inner_text('#vsExplain')
+    assert 44<=event('s1')-start<=46 and 'Primo tono' in p.inner_text('#vsExplain')
+    assert 174<=event('wrist')-start<=176 and 'Polso radiale' in p.inner_text('#vsExplain')
+    assert event('s2')>start+175 and 'Secondo tono' in p.inner_text('#vsExplain')
+    event('flow')
+    if 'Stesso intervallo' not in p.inner_text('#vsEchoBeat'):
+        event('next')
+        event('flow')
+    assert 'Stesso intervallo' in p.inner_text('#vsEchoBeat')
+    print(p.inner_text('#vsEchoBeat'))
+    assert 'CW' in p.inner_text('#vsEchoBeat')
+    spectrum=p.locator('#vsEchoBeat img').last
+    spectrum.evaluate('img=>img.decode()')
+    rect=spectrum.bounding_box()
+    assert rect['y']+rect['height']<=p.viewport_size['height'],rect
     snap('29-sincrono')
+    value=int(scrub.input_value())
+    do('slow')
+    def clocks():
+        return p.evaluate("()=>[performance.now(), +document.querySelector('#vsScrub').value]")
+    p.wait_for_function("(x)=>+document.querySelector('#vsScrub').value>x+50",arg=value)
+    a=clocks()
+    p.wait_for_timeout(1200)
+    b=clocks()
+    ratio=(b[1]-a[1])/(b[0]-a[0])
+    print('Avanzamento del cursore rispetto al tempo reale',round(ratio,3))
+    assert .35<ratio<.65
+    held=event('s1')
+    p.wait_for_timeout(300)
+    assert int(scrub.input_value())==held
+    assert 'Ascolta' in p.locator('[data-do=slow]').inner_text()
     scrub.press('End')
     assert 'per fase' in p.locator('#vsEchoBeat').inner_text()
     print('ECG, toni e Doppler · intervallo condiviso e confronto per fase OK')
@@ -333,6 +373,70 @@ def people():
         do('list')
     (out/'tempi.json').write_text(json.dumps(times))
 
+def tablet():
+    """Input di piattaforma emulato, senza modifiche allo stato di visita."""
+    touch=p.touchscreen.tap
+    session=None if '--webkit' in sys.argv else p.context.new_cdp_session(p)
+    def press(cmd):
+        p.locator('#vs [data-do="'+cmd+'"]:visible').first.tap()
+    def pen(start,end):
+        def event(kind,xy):
+            session.send('Input.dispatchMouseEvent',dict(
+                type=kind, x=xy[0], y=xy[1], button='left', pointerType='pen',
+                buttons=0 if kind=='mouseReleased' else 1,
+                clickCount=0 if kind=='mouseMoved' else 1, force=0 if kind=='mouseReleased' else .45))
+        event('mousePressed',start)
+        for k in range(1,11):
+            event('mouseMoved',[a+(b-a)*k/10 for a,b in zip(start,end)])
+        event('mouseReleased',end)
+    def place(a,b):
+        if session:pen(pos(*a),pos(*b))
+        else:
+            touch(*pos(*a))
+            press('move')
+            touch(*pos(*b))
+    def sheet(fault):
+        press('record')
+        assert not p.locator('#vs .vs-feedback').count()
+        p.locator('#vsSheets canvas').first.wait_for(timeout=30000)
+        assert bool(p.locator('#vs .vs-feedback').count())==fault
+    press('start-0')
+    p.locator('#vsPatient').wait_for(state='attached')
+    for cmd in ['consent','ready','ecg','ribs']:press(cmd)
+    for xy in centres:touch(*pos(*xy))
+    p.locator('[data-do=wire-clear]').get_by_text('10/10',exact=False).wait_for()
+    for i,xy in enumerate(centres):
+        button=p.locator('#vs [data-wire="'+str(i)+'"]')
+        if i==4 and session:
+            button.scroll_into_view_if_needed()
+            r=button.bounding_box()
+            pen((r['x']+r['width']/2,r['y']+r['height']/2),pos(*xy))
+        else:
+            button.tap()
+            touch(*pos(*xy))
+        assert '●' in button.inner_text(),i
+    upper=(450,261)
+    place(centres[4],upper)
+    p.set_viewport_size({'width':1024,'height':1366})
+    snap('31-verticale')
+    assert not p.locator('#vs .vs-feedback').count()
+    assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    sheet(True)
+    press('ecg')
+    place(upper,centres[4])
+    p.set_viewport_size({'width':1366,'height':1024})
+    snap('32-orizzontale')
+    sheet(False)
+    assert p.locator('#vsSheets canvas').count()==2
+    if session:
+        with p.expect_download() as downloaded:press('json')
+        data=json.loads(Path(downloaded.value.path()).read_text())
+        for rec,y in zip(data['records'],[261,325]):
+            pad=rec['pads'][4]
+            assert pad['pen'] and abs(pad['y']-y)<4 and pad['wire']==4,pad
+        assert len(data['records'])==2
+    print('Penna CDP e tocco' if session else 'Tocco WebKit','· V1 alta, rotazione e correzione A/B OK')
+
 def spatial():
     goto(0)
     if '--light' in sys.argv:
@@ -382,9 +486,12 @@ def duty():
     snap('19-turno')
     print('Turno e confronto OK')
 def upgrade():
-    assert Handler.site!='.', 'Serve la directory 48.0.0 in VISITA_PRECEDENTE'
+    assert Handler.site!='.', 'Indicare una versione precedente in VISITA_PRECEDENTE'
+    previous=json.loads((Path(Handler.site)/'package.json').read_text())['version']
+    current=json.loads(Path('package.json').read_text())['version']
+    assert previous!=current
     p.wait_for_function("!!navigator.serviceWorker.controller",timeout=60000)
-    assert 'isoelettrica-v48.0.0' in p.evaluate('caches.keys()')
+    assert 'isoelettrica-v'+previous in p.evaluate('caches.keys()')
     goto(0);mount(True);record(True)
     do('save')
     p.locator('#vs .vs-notice').get_by_text('Visita salvata',exact=False).wait_for()
@@ -394,7 +501,7 @@ def upgrade():
     with p.expect_navigation(wait_until='load',timeout=40000):
         p.locator('#updGo').click()
     cache=p.evaluate('caches.keys()')
-    assert 'isoelettrica-v48.1.0' in cache and 'isoelettrica-v48.0.0' not in cache
+    assert 'isoelettrica-v'+current in cache and 'isoelettrica-v'+previous not in cache
     p.context.set_offline(True)
     p.reload(wait_until='load')
     p.locator('#nav [data-v=casi]').click()
@@ -404,7 +511,7 @@ def upgrade():
     assert p.locator('.vs-feedback').count()
     do('ecg');connect(0,0);record(False)
     assert p.locator('#vsSheets canvas').count()==2
-    print('Aggiornamento esplicito 48.0 → 48.1, foglio A conservato, correzione B offline OK')
+    print(f'Aggiornamento esplicito {previous} → {current}, foglio A conservato, correzione B offline OK')
 def offline():
     p.wait_for_function("!!navigator.serviceWorker.controller",timeout=60000)
     print('cache',p.evaluate('caches.keys()'))
@@ -441,6 +548,7 @@ def run():
     if '--sincrono' in sys.argv:return simultaneous()
     if '--simpson' in sys.argv:return contours()
     if '--percorsi' in sys.argv:return parcours()
+    if '--tablet' in sys.argv:return tablet()
     if '--manuale' in sys.argv:return manual()
     if '--persone' in sys.argv:return people()
     if '--spatial' in sys.argv:return spatial()
@@ -533,7 +641,9 @@ with sync_playwright() as pw:
     args=['--no-sandbox','--disable-gpu-compositing']+(['--enable-unsafe-swiftshader','--use-angle=swiftshader'] if gl else ['--disable-webgl'])
     browser=pw.webkit.launch() if '--webkit' in sys.argv else pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=args)
     print(browser.version)
-    p=browser.new_page(viewport={'width':1366,'height':980})
+    is_tablet='--tablet' in sys.argv
+    p=browser.new_page(viewport={'width':1366,'height':1024 if is_tablet else 980},
+        has_touch=is_tablet,is_mobile=is_tablet,device_scale_factor=2 if is_tablet else 1)
     errors=[]
     p.on('pageerror',lambda e: (errors.append(str(e)),print('ERRORE',e,e.stack[:550])))
     p.set_default_timeout(40000 if gl else 12000)

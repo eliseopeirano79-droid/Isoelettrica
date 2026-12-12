@@ -162,3 +162,23 @@ test('Prelievo, unità e opzione avversa con rivalutazione',()=>{
  assert.equal(stage,'crollo');assert.equal(P.next(inf,{phase:1,stage},'coronarie'),'riperfusa');
  assert.equal(P.next(inf,{phase:1,stage:'riperfusa'},'coronarie'),null);
 });
+test('Revisione del ciclo · ogni riferimento appartiene al segmento, senza polso implicito',()=>{
+ const ev=[{kind:'A',t:64,meta:{}},...[200.3,546.2,1101,9890].map(t=>({kind:'V',t,meta:{rr:800}}))];
+ const scenario=polso=>({pz:{polso},ecg:['fa']});
+ const first=Rit.landmarks({ev},scenario(true),310);
+ assert.equal(first.qrs,202);
+ assert.equal(first.atrium,64);
+ assert.equal(first.next,548);
+ assert.equal(first.prev,undefined);
+ assert.ok(first.qrs<first.s1&&first.s1<first.flow&&first.flow<first.s2&&first.wrist<first.s2);
+ const fast=Rit.landmarks({ev},scenario(true),548);
+ assert.equal(fast.prev,202);
+ assert.equal(fast.wrist,undefined);
+ const pea=Rit.landmarks({ev},scenario(false),1200);
+ assert.equal(pea.qrs,1102);
+ for(const key of ['wrist','s1','flow','s2'])assert.equal(pea[key],undefined);
+ const end=Rit.landmarks({ev},scenario(true),9998);
+ assert.equal(end.s2,undefined);
+ assert.equal(end.next,undefined);
+ assert.deepEqual(Rit.landmarks({ev:[]},scenario(true),0),{});
+});

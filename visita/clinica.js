@@ -15,7 +15,7 @@ function create(ctx){
   if(!quote)return;
   quote.cap.textContent=quote.u.text;quote=null;root.speechSynthesis?.cancel();
  }
- function silence(){audio.close();hush();reviewUntil=0;}
+ function silence(){replay?.stop();if(ctx.page!=='beat')replay=null;audio.close();hush();reviewUntil=0;}
  function visible(on,page){silence();echo?.visible(on&&page==='eco');}
  function say(line,greeting=false){
   hush();
@@ -352,9 +352,9 @@ function create(ctx){
    case 'again':{const a=s.extensions[i];s.extra=ext.begin(a.kind);s.extra.pads=structuredClone(a.pads);go('extra');break;}
    case 'extend':extend();break;
    case 'beat':{
-    go('beat');const r=s.records[i];replay=R.review(ctx,r,R.closest(s.clips,r));break;
+    go('beat');const r=s.records[i];replay=R.review(ctx,r,R.closest(s.clips,r),audio);break;
    }
-   case 'slow':audio.stop();if(audio.enable()&&replay)audio.play(replay(),8000,0,.5);break;
+   case 'slow':replay?.toggle();break;
    case 'backreport':ctx.finish();break;
    case 'one':{
     const r=s.records[i],w=+$('#vsChange'+i).value;

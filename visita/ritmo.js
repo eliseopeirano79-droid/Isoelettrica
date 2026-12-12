@@ -61,7 +61,10 @@ function audio(){
   if(!ctx||skip>=data.length/fs)return;
   const buf=ctx.createBuffer(1,data.length,fs);buf.copyToChannel(data,0);
   const src=ctx.createBufferSource();src.buffer=buf;src.playbackRate.value=rate;src.connect(ctx.destination);
-  nodes.add(src);src.onended=()=>{nodes.delete(src);src.disconnect();};src.start(0,skip);
+  nodes.add(src);src.onended=()=>{nodes.delete(src);src.disconnect();};const clock=ctx,start=clock.currentTime;
+  src.start(start,skip);
+  // Solo la revisione usa questo tempo. Il paziente continua a leggere lo stream.
+  return ()=>1000*(skip+rate*Math.max(0,clock.currentTime-start));
  }
  function stop(){for(const n of nodes)n.stop();nodes.clear();}
  function close(){stop();if(ctx)ctx.close().catch(()=>{});ctx=null;}
@@ -82,14 +85,37 @@ function sync(clip,r,t,phase){
  const frame=clip.frames.reduce((a,b)=>dist(a)<dist(b)?a:b);
  return {frame,delta:null,gap:Math.round(dist(frame)*100)};
 }
-function review(ctx,r,clip){
+// I punti di ascolto derivano dagli eventi congelati. Un'onda atriale vicina
+// non implica conduzione al ventricolo, per esempio nel blocco completo.
+function landmarks(st,state,t){
+ const list=st.ev.filter(e=>e.kind==='V'&&e.t>=0&&e.t<=9998);
+ const i=Math.max(0,list.findLastIndex(e=>e.t<=t));
+ if(!list.length)return {};
+ const v=list[i].t,b=read(st,v,state);
+ const p=st.ev.findLast(e=>e.kind==='A'&&e.t<=v&&e.t>=0);
+ const points={prev:list[i-1]?.t,atrium:p?.t,qrs:v,next:list[i+1]?.t};
+ if(b.pump){
+  points.s1=v+b.s1;
+  if(b.s2>b.s1+35)points.flow=v+(b.s1+35+b.s2)/2;
+  if(b.pulse)points.wrist=v+b.delay;
+  points.s2=v+b.s2;
+ }
+ for(const key of Object.keys(points)){
+  if(!Number.isFinite(points[key])||points[key]>9998)delete points[key];
+  else points[key]=2*Math.ceil(points[key]/2);
+ }
+ return points;
+}
+function review(ctx,r,clip,audio){
  const {$,s,c,btn}=ctx,st={ev:r.seg.events},beats=st.ev.filter(e=>e.kind==='V'&&e.t>=0&&e.t<10000);
  const ecg=r.leads[1]||r.leads.find(Boolean);
  const point=r.tools.point||{x:503,y:315},w=weights(c.id,point,r.post,r.tools.breath,r.tools.bell);
  const pcg=new Float32Array(80000);
- for(const e of beats){
+ for(const e of st.ev){
+  if(e.kind!=='V'||e.t< -550||e.t>=10000)continue;
   const wav=sound(c.id,read(st,e.t,r.state),w);
-  for(let i=0,j=Math.round(e.t*8);i<wav.length&&j<pcg.length;i++,j++)pcg[j]+=wav[i];
+  const start=Math.round(e.t*8);
+  for(let i=Math.max(0,-start);i<wav.length&&start+i<pcg.length;i++)pcg[start+i]+=wav[i];
  }
  const chart=(a,h,color,rate,amp)=>{
   let d='';if(!a)return '';
@@ -103,33 +129,94 @@ function review(ctx,r,clip){
   return k.pump?`<text x="${(e.t+k.s1)/10}" y="98">1</text><text x="${(e.t+k.s2)/10}" y="98">2</text>${k.pulse?`<path d="M${(e.t+k.delay)/10} 200q5 -44 12 -12l5 12" stroke="#fdc779" fill="none"/>`:''}`:'';
  }).join('');
  const area=$('#vsStage');
- area.innerHTML=`<div class="vs-report"><div class="vs-row">${btn('backreport','‹ Revisione')}<b>Stesso battito · foglio ${r.label}</b>${btn('slow','Ascolta ½×')}</div>
- <p>ECG acquisito. Toni S1 e S2, valvole e polso ricostruiti dagli eventi dello stesso segmento. ${clip?'Eco a tempo condiviso se disponibile entro 70 ms. Altrove viene mostrato lo scarto di fase.':'Nessuna clip confrontabile.'}</p>
+ area.innerHTML=`<div class="vs-report vs-beat-board"><div class="vs-row">${btn('backreport','‹ Revisione')}<b>Stesso battito · foglio ${r.label}</b>${btn('slow','Ascolta ½×')}</div>
+ <p>ECG acquisito. Toni, valvole e polso ricostruiti dagli eventi del segmento. ${clip?'Eco a tempo condiviso se disponibile entro 70 ms. Altrove viene mostrato lo scarto di fase.':'Nessuna clip confrontabile.'}</p>
+ <div class="vs-cycle${clip?' with-echo':''}"><div>
  <svg id="vsWaves" viewBox="0 0 1000 216" role="img" aria-label="ECG, fonocardiogramma e polso periferico">
- <g fill="#bfd1d9" font-size="12"><text y="16">ECG ${ecg?root.VisitaECG.names[r.leads.indexOf(ecg)]:'indisponibile'}</text><text y="82">Toni · 1 / 2</text><text y="163">Polso</text>${tags}</g>
+ <g fill="#bfd1d9" font-size="16"><text y="16">ECG ${ecg?root.VisitaECG.names[r.leads.indexOf(ecg)]:'indisponibile'}</text><text y="82">Toni · 1 / 2</text><text y="163">Polso</text>${tags}</g>
  ${chart(ecg,48,'#90efc5',500,23)}${chart(pcg,126,'#81ceff',8000,53)}
  <path id="vsMarker" d="M0 0V216" stroke="white" stroke-width="2"/></svg>
  <input id="vsScrub" aria-label="Tempo sul foglio" type="range" min="0" max="9998" step="2">
- <div class="vs-beat"><div><svg id="vsValve" viewBox="0 0 250 140"></svg><p id="vsExplain"></p></div><div id="vsEchoBeat"></div></div></div>`;
+ <div class="vs-row" id="vsEvents" role="group" aria-label="Eventi del ciclo"></div>
+ <div class="vs-beat"><svg id="vsValve" viewBox="0 0 250 140" aria-label="Schema delle valvole del cuore sinistro" role="img"></svg><p id="vsExplain"></p></div></div>
+ <div id="vsEchoBeat"></div></div></div>`;
  const scrub=$('#vsScrub');
  function show(){
   const t=+scrub.value,k=read(st,t,r.state);
   $('#vsMarker').setAttribute('transform','translate('+t/10+' 0)');
-  const filling=k.pump&&(!k.elapsed||k.elapsed<k.s1||k.elapsed>k.s2+60);
+  const filling=k.pump&&(k.elapsed<k.s1||k.elapsed>k.s2+60);
+  const m=filling?6:c.id==='im'?25:32,a=k.eject?(c.id==='sa'?20:5):30;
   $('#vsValve').innerHTML=`<path d="M50 24Q4 128 115 131Q221 128 190 24" fill="#792f41" stroke="#dd9699" stroke-width="7"/>
-   <path d="M50 25l${filling?6:32} ${filling?43:6}M114 25l${filling?-6:-32} ${filling?43:6} M130 25l${k.eject?5:30} -14 M190 25l${k.eject?-5:-30} -14" stroke="#fff4cc" stroke-width="6" fill="none"/>
-   <g font-size="11" fill="currentColor"><text x="60" y="13">Mitrale</text><text x="193" y="13">Aortica</text></g>`;
-  $('#vsExplain').textContent=(t/1000).toFixed(3)+' s · '+(!k.pump?'Nessuna eiezione efficace rappresentata. Il segnale elettrico da solo non prova la presenza di polso.':k.eject?'Eiezione. La pressione ventricolare apre l’aortica. '+(k.pulse?'L’onda raggiunge la periferia con ritardo.':'Questo ciclo ha polso periferico non apprezzabile nel modello.'):filling?'Riempimento. La mitrale si apre quando la pressione ventricolare scende sotto quella atriale.':k.elapsed<k.s2?'Inizio della sistole. La chiusura mitralica contribuisce a S1.':'Rilasciamento. La chiusura aortica contribuisce a S2.');
+   <path d="M50 25l${m} ${filling?43:6}M114 25l${-m} ${filling?43:6} M130 25l${a} -14 M190 25l${-a} -14" stroke="#fff4cc" stroke-width="6" fill="none"/>
+   <g font-size="13" fill="currentColor"><text x="60" y="13">Mitrale</text><text x="193" y="13">Aortica</text></g>`;
+  if(!points||previousQRS!==k.qrs){
+   previousQRS=k.qrs;
+   points=landmarks(st,r.state,t);
+   for(const b of bar.children)b.disabled=points[b.dataset.beat]==null;
+  }
+  const timed=(key)=>points[key]!=null&&Math.abs(t-points[key])<=2;
+  let explain=!k.pump?'Nessuna eiezione efficace rappresentata. Il segnale elettrico da solo non prova la presenza di polso.':
+   k.eject?'Eiezione. La pressione ventricolare apre l’aortica. '+(k.pulse?'L’onda raggiunge la periferia con ritardo.':'Questo ciclo ha polso periferico non apprezzabile nel modello.'):
+   filling?'Riempimento. La mitrale si apre quando la pressione ventricolare scende sotto quella atriale.':
+   k.elapsed<k.s2?'Inizio della sistole. La chiusura mitralica contribuisce a S1.':'Rilasciamento. La chiusura aortica contribuisce a S2.';
+  if(k.atrial!=null&&k.atrial<2)explain='Attivazione atriale simulata. Cerca l’onda P e confronta la sua distanza dai complessi QRS su più cicli. La vicinanza da sola non dimostra conduzione.';
+  else if(timed('qrs'))explain='Il complesso QRS rappresenta l’attivazione elettrica dei ventricoli. '+(k.pump?'Il primo tono segue con un breve ritardo.':'Nel caso manca un polso efficace.');
+  else if(timed('s1'))explain='Primo tono (S1). Con la salita della pressione ventricolare si chiudono mitrale e tricuspide. Cerca le vibrazioni dopo il QRS.';
+  else if(timed('wrist'))explain='Polso radiale simulato. L’onda di pressione generata dall’eiezione raggiunge il polso dopo l’attivazione elettrica. Il ritardo è illustrativo.';
+  else if(timed('s2'))explain='Secondo tono (S2). La chiusura delle valvole aortica e polmonare segna la fine dell’eiezione. Segue il rilasciamento ventricolare.';
+  if(k.eject&&c.id==='im')explain+=' Nello scenario la mitrale lascia passare sangue verso l’atrio sinistro durante la sistole. Verifica direzione e tempo del getto nella clip.';
+  if(k.eject&&c.id==='sa')explain+=' L’aortica si apre meno. Cerca il soffio di eiezione e confronta il Doppler con diversi allineamenti.';
+  $('#vsExplain').textContent=(t/1000).toFixed(3)+' s · '+explain;
   if(clip&&k.phase!=null){
    const {frame:f,delta,gap}=sync(clip,r,t,k.phase);
    const desc=delta!=null?'Stesso intervallo · scarto '+delta+' ms':'Confronto per fase · scarto '+gap+'% del ciclo';
-   $('#vsEchoBeat').innerHTML=`<p>${desc}</p><img src="${f.image}" alt="Fotogramma Eco">${f.spectrum?`<img src="${f.spectrum}" alt="Spettro registrato con il fotogramma">`:''}`;
-  }else if(clip)$('#vsEchoBeat').textContent='Fase non determinabile.';
+   if(previousFrame!==f){
+    previousFrame=f;
+    $('#vsEchoBeat').innerHTML=`<p></p><img src="${f.image}" alt="Fotogramma Eco">${f.spectrum?`<img src="${f.spectrum}" alt="Spettro registrato con il fotogramma">`:''}`;
+   }
+   const speed=f.samples?.length?Math.max(...f.samples.map(Math.abs)):null;
+   $('#vsEchoBeat p').textContent=desc+(f.spectrum?' · '+f.mode+' · '+(speed==null?'nessun campione disponibile':'|v| max '+speed.toFixed(2)+' m/s'):'');
+  }else if(clip){previousFrame=null;$('#vsEchoBeat').textContent='Fase non determinabile.';}
  }
- scrub.value=Math.round((beats[1]?.t||0)+180);scrub.oninput=show;show();
- $('#vsWaves').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();scrub.value=(e.clientX-r.left)*10000/r.width;show();};
- return ()=>pcg;
+ const slow=area.querySelector('[data-do=slow]');
+ const anchors=[['prev','‹ Ciclo'],['atrium','Atrio'],['qrs','QRS'],['s1','S1'],['flow','Eiezione'],['wrist','Polso'],['s2','S2'],['next','Ciclo ›']];
+ const bar=$('#vsEvents');
+ bar.innerHTML=anchors.map(([key,title])=>'<button type="button" data-beat="'+key+'">'+title+'</button>').join('');
+ let raf=0,previousFrame=null,previousQRS,points;
+ function stop(){
+  if(raf)cancelAnimationFrame(raf);
+  raf=0;audio.stop();slow.textContent='Ascolta ½×';
+ }
+ function toggle(){
+  if(raf){stop();return;}
+  if(!audio.enable()){ctx.notice('Audio non disponibile. Usa il cursore e i toni sul grafico.');return;}
+  if(+scrub.value>=9998)scrub.value=0;
+  const play=audio.play(pcg,8000,+scrub.value/1000,.5);
+  slow.textContent='Ferma audio';
+  const step=()=>{
+   if(!scrub.isConnected){stop();return;}
+   const ms=play();
+   scrub.value=Math.min(9998,ms);show();
+   if(ms>=9998)stop();else raf=requestAnimationFrame(step);
+  };
+  raf=requestAnimationFrame(step);
+ }
+ function position(value){
+  stop();scrub.value=value;show();
+ }
+ bar.onclick=e=>{
+  const key=e.target.dataset.beat;
+  if(points[key]!=null)position(points[key]);
+ };
+ scrub.value=Math.round((beats[1]?.t||0)+180);
+ scrub.oninput=()=>position(scrub.value);show();
+ $('#vsWaves').onclick=e=>{
+  const svg=e.currentTarget;
+  const x=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse()).x;
+  position(x*10);
+ };
+ return {toggle,stop};
 }
-const api={read,windowStats,weights,sound,audio,review,closest,sync};
+const api={read,windowStats,weights,sound,audio,review,closest,sync,landmarks};
 if(typeof module!=='undefined')module.exports=api;else root.VisitaRitmo=api;
 })(globalThis);
