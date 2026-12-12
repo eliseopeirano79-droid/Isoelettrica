@@ -15,6 +15,16 @@ Aggiorna questa pagina alla fine di ogni sessione. Stati ammessi: `da fare` · `
 | 09 | Circolazione fetale e transizione neonatale | da fare | — | — |
 | 10 | Revisione clinica e tecnica (ricorrente) | in corso | 2026-09-23 | Revisione tecnica e limiti documentati. Nessuna certificazione indipendente di un cardiologo; verifica iPad non eseguita. |
 
+## Visita interattiva · 12 dicembre 2026
+
+**48.0.0 · in corso** sul ramo `feat/visita-interattiva-48`, dalla 47.9.2. In Casi clinici si può aprire la visita preoperatoria, montare dieci elettrodi, registrare e misurare i fogli A/B, correggere sul paziente e rivedere lo stesso segmento. La provenienza del foglio del collega è distinta. Restano accessibili i casi guidati e i progressi precedenti.
+
+Il catalogo libero comprende 31 ingressi e 42 stati raggiungibili. Le prime otto stazioni hanno percorsi dedicati. Sono presenti esame manuale sul braccio, confronto simultaneo di monitor, toni e polso, Eco al letto, archivio delle clip, Simpson modificabile e debrief. La console riprende le correzioni Eco 47.9.3. Il tutor locale è facoltativo.
+
+Verifica software con ChromeDriver attivo, 257 test Node e 5 Python superati. Eseguiti percorsi Chromium e WebKit, controllo della cache offline e matrice da 180 fotogrammi. La scena 3D con ombre resta lenta nel rendering software. Restano aperti iPad e Pencil fisici, validazione clinica indipendente, rifinitura del comportamento e della sonda, segnali posteriori e copertura delle varianti. Esperimento a due dispositivi rinviato.
+
+[Avvio, prove, schermate e limiti](reports/2026-12-12-visita-48.md) · [Fonti](reports/visita-48/fonti.md) · [Matrice Eco](reports/visita-48/sezioni.webp)
+
 ## Laboratorio Eco · 30 novembre 2026
 
 47.9.2 usa un volume anatomico condiviso per pareti e sangue nel B-mode e nel Color. Il controllo dei materiali copre tagli centrali e obliqui nelle 15 finestre. [Verifica e limiti](reports/2026-11-30-eco-47-9-2.md)
@@ -45,6 +55,7 @@ Una riga per sessione, la più recente in alto.
 
 | Data | Prompt (e parte) | Ramo | Commit finale | Esito |
 |------|------------------|------|---------------|-------|
+| 2026-12-12 | Il paziente al centro della simulazione · 48.0.0 | feat/visita-interattiva-48 | [Rapporto e sequenza visiva](reports/2026-12-12-visita-48.md) | In corso. Montaggio e registrazioni, otto percorsi, esame, Eco e revisione verificati per scenari. Restano aperti dispositivi fisici, prestazioni 3D e revisione medica indipendente. |
 | 2026-11-21 | Eco e ambulatorio valvolare · v47.7 | release/eco-47-7 | [Report del rilascio](reports/2026-11-21-eco-v47-7.md) | Aggiornamento sul percorso della PWA esistente. Verifiche dei modelli e della cache completate. Prova su iPhone fisico e revisione clinica indipendente aperte. |
 | 2026-11-18 | Casi, guide e laboratorio Eco · v47.0 | v47 (da main e35f7ea) | commit con il report v47 | 12 casi guidati nuovi (27 in tutto, 116 decisioni con fonte), 7 guide, scheda Eco con 9 proiezioni, valvole animate, 5 quadri e localizzatore 3D; 198 test Node + 5 Python; torace Z-Anatomy reale nel localizzatore; coerenza ecografica verificata con misure (scala, setto, finestre fra le coste, ombre costali); comandi dell'ecografo (profondità, guadagno, calibro, M-mode) e collegamenti a esami reali; engine.js e data.js invariati; revisione clinica, prova su iPad reale e pubblicazione da fare |
 | 2026-11-12 | Kit v46.1 e revisione visiva dei pazienti · v46.2 | feat/pazienti-v46-2 → main | commit con questo report | Richiesta esplicita di caricamento e miglioria; coperta drappeggiata adattata alla posa, capelli volumetrici, abiti separati, quattro proporzioni distinte, zoom touch; Turno di guardia e approfondimenti; 176 test Node + 5 Python; 9 hash protetti invariati; rendering offline verificati; WebGL/Safari su iPad reale restano da verificare |
