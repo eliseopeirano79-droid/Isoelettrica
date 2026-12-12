@@ -74,7 +74,12 @@ async function start(i,resume,options={}){
  if(!resume&&saved&&!confirm('Iniziare da capo e sostituire questa visita salvata?')){list();return;}
  const light=$('#vsLite').checked;c=catalog[i];mode=m;
  s=(resume&&saved)||{key:k,shift:options.shift,goal:options.goal,index:i,variant:v,mode:m,seed:481+i*19+v,phase:0,ms:0,epoch:0,state:structuredClone(c.initial),pads:[],art:{},log:[],records:[],clips:[],labs:[],known:{},notes:{},tools:{},sel:-1,wire:null,paused:false};
- s.opening??=s.state.pz?.cosc==='incosciente'?'La persona non risponde.':c.opening;
+ if(s.phase){
+  s.opening=H.after(c,s);
+  for(const l of s.log)if(l.type==='decorso'&&l.action==='Dopo l’intervento dell’équipe'){
+   (s.outcomes??=[]).push({at:l.at,text:l.result});l.action='Nuova fase dello scenario';l.result='Rivaluta la persona.';
+  }
+ }else s.opening??=s.state.pz?.cosc==='incosciente'?'La persona non risponde.':c.opening;
  aux=root.VisitaClinica?.create(ctx);
  if(!saved||!resume){
   log('Ingresso',s.opening);
@@ -177,8 +182,8 @@ function go(next){
 }
 function talk(){
  const answers=s.log.filter(e=>e.type==='storia').slice(-2);
- $('aside').innerHTML=`<div class="vs-tag">${esc(c.title)}</div><h2>${esc(c.name)}</h2><blockquote>${esc(s.opening)}</blockquote>${s.goal?'<p>Stazione breve · '+(s.goal==='v1'?'Acquisisci un ECG con attenzione ai reperi parasternali.':'Acquisisci un taglio apicale per la volumetria.')+' Poi apri la consegna.</p>':''}
- ${answers.map(e=>`<p><b>${esc(e.action)}</b><br>${esc(e.result)}</p>`).join('')}
+ $('aside').innerHTML=`<div class="vs-tag">${esc(c.title)}</div><h2>${esc(c.name)}</h2><blockquote id="vsGreeting">${esc(s.opening)}</blockquote>${s.goal?'<p>Stazione breve · '+(s.goal==='v1'?'Acquisisci un ECG con attenzione ai reperi parasternali.':'Acquisisci un taglio apicale per la volumetria.')+' Poi apri la consegna.</p>':''}
+ ${answers.map((e,i)=>`<p><b>${esc(e.action)}</b><br><span ${i===answers.length-1?'id="vsSpeech"':''}>${esc(e.result)}</span></p>`).join('')}
  ${body?'<div class="vs-row">'+btn('cam-letto','Letto')+btn('cam-head','Volto')+btn('cam-spine02','Torace')+btn('cam-wrist.L','Arti')+(s.tools.monitor?btn('cam-monitor','Monitor'):'')+'</div>':''}
  <form id="vsAsk"><input aria-label="Domanda al paziente" placeholder="Da quando? Farmaci?" maxlength="160">${btn('ask','Chiedi')}</form>
  <div class="vs-row">${H.topics.slice(0,3).map(([q],i)=>btn('q-'+i,q)).join('')}</div>
@@ -189,7 +194,13 @@ function talk(){
 }
 function ask(q){
  const [action,result,key]=H.answer(c,s,q);
- if(key)s.known[key]=result;if(key&&key!=='witness')s.parlaFino=s.ms+Math.min(6600,55*result.length);log(action,result,'storia');talk();aux?.say(result);
+ const patient=key&&key!=='witness';
+ if(key)s.known[key]=result;
+ if(patient){
+  s.lastReply={phase:s.phase,reply:[action,result,key]};
+  s.parlaFino=s.ms+Math.min(7600,55*result.length);
+ }
+ log(action,result,'storia');talk();aux?.say(patient?result:'');
 }
 function ecg(){
  const stage=$('#vsStage');
@@ -274,6 +285,7 @@ function finish(){
  ${btn('one-'+i,'Cambia una cosa sola')} ${btn('rebuild-'+i,'Ricostruisci sullo stesso segmento')} ${btn('beat-'+i,'Rivedi il battito')}</details>`).join('')}
  ${aux?.report()||''}${root.VisitaTutor.ui(true)}${btn('list','Torna alle visite')}</div>`;
  $('aside').innerHTML='<h3>Cronologia</h3>'+timeline();
+ aux?.interactive?.();
 }
 function click(e){
  const b=e.target.closest('[data-do]');if(!b)return;

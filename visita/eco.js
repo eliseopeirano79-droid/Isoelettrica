@@ -42,7 +42,13 @@ function create(ctx){
  function capture(){
   if(!api)return null;
   const f=api.frame();if(!f)return null;
-  s.pose=f.pose;return {...f,at:s.ms};
+  s.pose=f.pose;
+  const live=!f.pose.pause&&s.state.pz.polso!==false;
+  if(live&&['tamponamento','stabile'].includes(c.id)){
+   const beat=root.VisitaRitmo.read(ctx.stream,3000+s.ms-s.epoch,s.state);
+   f.timing={elapsed:beat.elapsed,s1:beat.s1,s2:beat.s2};
+  }
+  return {...f,at:s.ms,live};
  }
  function start(){
   if(!api||s.paused)return notice('Attendi il caricamento e riprendi il tempo clinico.');
@@ -157,11 +163,38 @@ function create(ctx){
    return '<h3>Contorni dello studente · fase clinica '+(+phase+1)+'</h3>'+msg+'<p>'+detail+(ok?' Controllo geometrico superato.':' Risultato da non usare per concludere.')+'</p>';
   }).join('');
  }
+ function pericardium(){
+  if(!['tamponamento','stabile'].includes(c.id))return '';
+  const captured=s.clips.filter(a=>a.phase===0).flatMap(a=>a.frames.filter(f=>f.timing?.elapsed!=null));
+  const help='<h3>Liquido e riempimento</h3><p>Entra sangue nelle camere destre quando il gradiente di pressione lo permette. Se la pressione pericardica supera quella interna, una parete può introflettersi. Confronta la pressione arteriosa con il reperto dinamico e con la storia.</p>';
+  if(!captured.length)return help+'<p>Falda assegnata. Per il confronto temporale registra una clip in movimento prima di un intervento. Un fermo immagine non permette di valutare il ciclo.</p>';
+  return help+'<p>Ricostruzione didattica separata dal B-mode. L’atrio destro può introflettersi in sistole ventricolare, il ventricolo destro all’inizio della diastole. Lo schema mostra un esempio possibile e dipende dal caso. Pressioni, flussi respiratori e soglie diagnostiche non sono calcolati.</p>'+
+    '<label>Scorri i fotogrammi acquisiti<input type="range" min="0" max="'+(captured.length-1)+'" value="0" id="vsPeriTime"></label><div class="vs-beat" id="vsPeri"></div>';
+ }
+ function interactive(){
+  const slider=$('#vsPeriTime');if(!slider)return;
+  const frames=s.clips.filter(a=>a.phase===0).flatMap(a=>a.frames.filter(f=>f.timing?.elapsed!=null));
+  slider.oninput=()=>{
+   const f=frames[+slider.value],{elapsed:t,s1,s2}=f.timing;
+   const sys=t>=s1&&t<s2,early=t>=s2&&t<s2+100;
+   const stress=c.id==='tamponamento';
+   const ad=stress&&sys,vd=stress&&early;
+   const phase=sys?'Sistole ventricolare':early?'Inizio della diastole':'Altra fase del ciclo';
+   $('#vsPeri').innerHTML=`<img src="${f.image}" alt="Fotogramma al momento scelto"><div><p>${fmt(f.at)} · ${Math.round(t)} ms dal QRS · ${phase}</p>
+   <svg viewBox="0 0 310 176" role="img" aria-label="Schema delle camere destre">
+    <rect x="7" y="12" width="296" height="136" rx="60" fill="#14436a" stroke="#90cdea" stroke-width="2"/>
+    <g fill="#398399" stroke="#f8c697" stroke-width="8" stroke-linejoin="round"><path d="M142 49Q41 ${ad?122:0} 35 81T142 114Z"/>
+    <path d="M154 49Q235 ${vd?128:0} 276 80Q217 147 154 114Z"/></g>
+    <g fill="white" text-anchor="middle" font-size="16"><text x="95" y="96">AD</text><text x="206" y="96">VD</text></g>
+    <text x="155" y="170" fill="currentColor" text-anchor="middle" font-size="14">Stessa falda illustrata</text></svg>
+   <p>${ad?'Introflessione atriale destra':vd?'Introflessione ventricolare destra':'Nessuna introflessione in questo istante dello schema'}.</p></div>`;
+  };slider.oninput();
+ }
  function report(){
   return volumes()+(s.clips.length?'<h3>Qualità dei tagli</h3>':'')+s.clips.map((a,i)=>`<p>${i+1} · ${a.quality.msg} ${a.quality.ok?'':a.quality.hint}</p>${planes(a)}`).join('')+
-  (['tamponamento','stabile'].includes(c.id)?'<p>La falda è illustrata con uno spessore assegnato. Collasso diastolico, variazioni respiratorie del flusso e pressioni pericardiche non sono simulati.</p>':'');
+  pericardium();
  }
- return {open,visible,tick,dispose,action,report};
+ return {open,visible,tick,dispose,action,report,interactive};
 }
 root.VisitaEco={create};
 })(window);

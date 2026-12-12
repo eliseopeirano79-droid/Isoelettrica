@@ -5,7 +5,7 @@ const T=require('../visita/tutor.js'),P=require('../visita/percorsi.js');
 const list=catalog(),byId=id=>list.find(c=>c.id===id);
 function setup(t){const h=app();t.after(h.close);return h.w.ISO_APP;}
 test('Visite · stati, unità, destinazioni e montaggio modificabile',t=>{
- const A=setup(t);assert.equal(list.length,31);assert.equal(validate(list,A),42);
+ const A=setup(t);assert.equal(list.length,31);assert.equal(validate(list,A),60);
  const def=require('../visita/esempio.json'),[a,b,c]=example(def,list,A);
  assert.deepEqual([a.repeat,b.repeat,c.repeat],[false,true,false]);
  assert.deepEqual(c.leads,a.leads);assert.notDeepEqual(a.leads[0],b.leads[0]);

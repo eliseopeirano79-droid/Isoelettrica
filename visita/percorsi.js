@@ -15,12 +15,27 @@ const specs={
  ipokaliemia:{priority:['urgent'],target:/ipo(kali|potassi)/,focus:'perdite e intervalli',paths:{elettroliti:'meglio'}},
  embolia:{priority:['urgent'],target:/emboli|\btep\b/,focus:'instabilità e fattori di rischio',paths:{polmonare:'meglio'}},
  'pea-ipovolemia':{priority:['urgent'],target:/pea|senza polso|arresto/,focus:'coscienza, respiro, circolo',paths:{compressioni:'rcp'}},
- pericardite:{priority:['early','urgent'],target:/pericard/,focus:'dolore posizionale e valutazione delle alternative'},
+ pericardite:{priority:['early','urgent'],target:/pericard/,focus:'dolore posizionale e valutazione delle alternative',paths:{followup:'meglio'}},
+ 'stemi-anteriore':{priority:['urgent'],target:/anterior|infarto|stemi|coronar/,focus:'territorio anteriore e andamento del dolore',paths:{coronarie:'riperfuso'}},
+ 'arresto-fv':{priority:['urgent'],target:/arresto|fibrillaz.*ventricol|\bfv\b/,focus:'coscienza, respiro, circolo e soccorsi',paths:{compressioni:'rcp'}},
+ tpsv:{priority:['early','urgent'],target:/sopraventricol|tpsv|rientro/,focus:'inizio brusco, regolarità, QRS e stabilità',paths:{ritmo:'sinusale'}},
+ 'fa-preeccitata':{priority:['urgent'],target:/preeccit|pre.eccit|accessoria|wpw/,focus:'irregolarità e larghezza variabile del QRS',paths:{ritmo:'delta'}},
+ 'tv-polso':{priority:['urgent'],target:/tachicard.*ventricol|\btv\b/,focus:'complessi larghi e segni di compromissione',paths:{ritmo:'sinusale'}},
+ torsione:{priority:['urgent'],target:/torsion|qt.*lung|polimorf/,focus:'intervallo QT, perdite e farmaci',paths:{cause:'stabile'}},
+ flutter:{priority:['early','urgent'],target:/flutter/,focus:'attività atriale e rapporto di conduzione',paths:{frequenza:'rallentato',ritmo:'sinusale'}},
+ wellens:{priority:['urgent'],target:/wellens|ischemi|coronar/,focus:'descrivi le T e confronta dolore presente e pregresso',paths:{coronarie:'riperfuso'}},
+ brugada:{priority:['urgent'],target:/brugada|canalopatia/,focus:'febbre e morfologia nelle precordiali destre',paths:{febbre:'sfebbrato'}},
+ 'nstemi-diffuso':{priority:['urgent'],target:/ischemi|nstemi|coronar/,focus:'estensione delle variazioni del tratto ST',paths:{coronarie:'trattata'}},
+ 'de-winter':{priority:['urgent'],target:/winter|ischemi|coronar/,focus:'punto J, T precordiali e sintomi persistenti',paths:{coronarie:'riperfuso'}},
+ 'mobitz-2':{priority:['urgent'],target:/blocco|mobitz|bav/,focus:'valuta gli intervalli PR e i complessi mancanti',paths:{stimolazione:'stimolato'}},
+ 'wenckebach-atleta':{priority:['early','scheduled'],target:/wenckebach|mobitz|blocco/,focus:'descrivi la sequenza PR e confronta il controllo',paths:{funzionale:'sforzo'}},
+ 'bradi-tachi':{priority:['early','urgent'],target:/bradi|paus|sinusale/,focus:'ricostruisci i sintomi al termine della tachicardia',paths:{stimolazione:'stimolata'}},
+ ipotermia:{priority:['urgent'],target:/ipotermi|freddo|osborn/,focus:'temperatura, circolo e alterazioni del punto J',paths:{termico:'ecls'}},
  stabile:{priority:['early'],target:/versamento|pericard/,focus:'impatto sul riempimento'},
  parete:{priority:['early','scheduled'],target:/parete|costocondr|muscolo/,focus:'riproducibilità del dolore e alternative urgenti'},
  'ripolarizzazione-precoce':{priority:['scheduled','early'],target:/ripolariz/,focus:'anamnesi e varianti'}
 };
-const choices={coronarie:'Percorso di riperfusione coronarica',stimolazione:'Valutazione per stimolazione cardiaca',drenaggio:'Valutazione per drenaggio pericardico',frequenza:'Strategia di controllo della frequenza',compressioni:'Inizia rianimazione e allerta équipe',polmonare:'Percorso di riperfusione polmonare',elettroliti:'Correzione monitorata delle perdite',membrana:'Protezione cardiaca in iperkaliemia',sangue:'Controllo della perdita e ripristino della volemia',osserva:'Osservazione e rivalutazione',specialista:'Valutazione specialistica'};
+const choices={coronarie:'Percorso di riperfusione coronarica',stimolazione:'Valutazione per stimolazione cardiaca',drenaggio:'Valutazione per drenaggio pericardico',frequenza:'Strategia di controllo della frequenza',compressioni:'Inizia rianimazione e allerta équipe',polmonare:'Percorso di riperfusione polmonare',elettroliti:'Correzione monitorata delle perdite',membrana:'Protezione cardiaca in iperkaliemia',sangue:'Controllo della perdita e ripristino della volemia',osserva:'Osservazione e rivalutazione',specialista:'Valutazione specialistica',ritmo:'Percorso specialistico di ripristino del ritmo',cause:'Valutazione e correzione delle cause di QT lungo',febbre:'Gestione della febbre in ambiente monitorato',termico:'Percorso specialistico di riscaldamento',supporto:'Proseguimento della rianimazione avanzata',funzionale:'Recupera controllo funzionale già eseguito',followup:'Valutazione specialistica e controllo a una settimana'};
 function extend(H){
  Object.assign(H.profiles,{
   iperkaliemia:['Lidia','Formicolii e debolezza','Mi sento sempre più debole.','Da quando ho saltato la dialisi, sento formicolii.','Non mi fa male il petto.','Non ho l’elenco.','I miei reni non funzionano, faccio dialisi.','Iperkaliemia','Il gradiente del potassio contribuisce al potenziale di riposo. L’alterazione può rallentare la conduzione. Verifica potassio e tracciato separatamente. La protezione cardiaca da sola non riduce il potassio.'],
@@ -41,6 +56,7 @@ function extraCases(catalog){
  }
 }
 function next(c,s,choice){
+ if(c.id==='arresto-fv'&&s.phase===1&&choice==='supporto')return 'rosc';
  if(c.id==='pea-ipovolemia'&&s.phase===1&&choice==='sangue')return 'rosc';
  if(c.id==='iperkaliemia'&&s.phase===1&&choice==='elettroliti')return 'spostato';
  if(s.phase)return null;
@@ -51,14 +67,16 @@ function evaluate(s,c){
  const notes=[s.notes[2],s.notes.compare].join(' ').toLowerCase();
  const uncertainty=/incert|non esclud|da verific|non (?:è )?affidabil|non basta|da conferm|non so/.test(notes);
  const match=spec?.target.test(notes);
- const reviewed=s.log.some(l=>l.type==='controllo'&&l.phase===s.phase);
+ const decision=s.log.map(l=>l.type).lastIndexOf('ipotesi');
+ const reviewed=s.log.some((l,i)=>i>decision&&l.type==='controllo'&&l.phase===s.phase&&l.reliable!==false);
  const okEco=s.clips.some(a=>a.quality?.ok);
- const data=c.id==='pea-ipovolemia'?q.cosc&&q.resp&&q.polso:(q.onset||q.witness)&&(q.pa||q.polso||q.negative);
- const tech=['im','sa'].includes(c.id)?okEco&&s.listens?.length:c.id==='pea-ipovolemia'?q.polso:last&&!last.repeat;
+ const arrest=['arresto-fv','pea-ipovolemia'].includes(c.id);
+ const data=arrest?q.cosc&&q.resp&&q.polso:(q.onset||q.witness)&&(q.pa||q.polso||q.negative);
+ const tech=['im','sa'].includes(c.id)?okEco&&s.listens?.length:arrest?q.polso:last&&!last.repeat;
  const result=[
   ['Dati',!!data,'Raccogli l’esordio o un testimone e verifica un dato discriminante.'],
   ['Tecnica',!!tech,'Ricontrolla sedi, contatto e qualità della finestra necessaria.'],
-  ['Affidabilità',!!(last&&!last.repeat&&s.notes.compare||uncertainty||s.listens?.length>=2),'Esplicita un limite o confronta due misure.'],
+  ['Affidabilità',!!(last&&!last.repeat&&s.records.length>1&&s.notes.compare?.trim().length>=12||uncertainty||s.listens?.some((a,i)=>s.listens.slice(0,i).some(b=>Math.hypot(a.point.x-b.point.x,a.point.y-b.point.y)>45))),'Esplicita un limite o confronta due misure.'],
   ['Interpretazione',match?'Termine compatibile · da discutere':uncertainty?'Incertezza esplicitata':null,'Collega un reperto al meccanismo e proponi una verifica.'],
   ['Priorità',spec?spec.priority.includes(s.priority)||s.help&&spec.priority.includes('urgent'):'Revisione del docente','Motiva il livello di assistenza e la tempistica.'],
   ['Rivalutazione',reviewed,'Ricontrolla dopo la decisione e confronta le misure precedenti.'],

@@ -2318,7 +2318,11 @@ function avvia() {
   }
   function frame48(image=true){
     if(!G||!P||!W||!H)return null;
-    if(sporcoP){aggiorna();sporcoP=false;disegna();}
+    if(bedside&&!pausa&&Number.isFinite(externalPhase))fase=externalPhase;
+    if(sporcoP||fase!==lastRenderPhase||revision!==renderedRevision){
+      if(sporcoP){aggiorna();sporcoP=false;}
+      disegna();lastRenderPhase=fase;renderedRevision=revision;
+    }
     const samples=campioniDoppler();
     return {phase:fase,pose:pose48(),quality:evidence(),samples,mode:!doppler?colore?'Color':'B':pw?tdi?'TDI':'PW':'CW',
       image:image?reduced(tela,560):null,spectrum:image&&doppler&&mm.width&&mm.height?reduced(mm,440):null};

@@ -80,3 +80,59 @@ test('Eco · accoppiamento, interposizione costale e indicazioni orientate',()=>
   assert.equal(q.ok,false);assert.ok(q.hint.includes(b));
  }
 });
+
+const P=require('../visita/percorsi.js'),H=require('../visita/storie.js'),Rit=require('../visita/ritmo.js');
+test('Tutti gli scenari · le biforcazioni sono reali e la risposta non recita il referto futuro',()=>{
+ let n=0;
+ for(const c of list){
+  assert.ok(P.specs[c.id]?.focus,c.id);
+  for(const a of Object.keys(P.choices)){
+   const key=P.next(c,{phase:0},a);
+   if(!key)continue;
+   n++;
+   const s={state:c.states[key],phase:1};
+   assert.notEqual(H.after(c,s),s.state.txt);
+   assert.notEqual(H.answer(c,s,'Come si sente adesso?')[1],s.state.txt);
+   assert.doesNotMatch(H.after(c,s),/QRS|ritmo sinusale|blocco|cardioversione|elettrocardio/i);
+  }
+ }
+ assert.equal(n,26);
+});
+test('Colloquio · circostanze, aderenza, allergie e testimone sono indipendenti',()=>{
+ for(const c of list.slice(0,8)){
+  const s={state:c.initial};
+  assert.equal(H.answer(c,s,'Non è allergico a farmaci?')[2],'allergy');
+  assert.equal(H.answer(c,s,'Non ha dimenticato i farmaci?')[2],'adherence');
+  const reply=H.answer(c,s,'E quando sale le scale?');
+  assert.equal(reply[2],'trigger');s.lastReply={phase:s.phase,reply};
+  assert.deepEqual(H.answer(c,s,'Può ripetere?'),reply);
+ }
+ const c=list[4],s={state:c.initial};
+ assert.equal(H.answer(c,s,'Cosa ha visto sua figlia prima?')[1],c.witness);
+});
+test('Rivalutazione e affidabilità richiedono evidenza distinta dopo una scelta',()=>{
+ const s={known:{},notes:{compare:'spiegazione del tracciato'},records:[{who:'Studente',repeat:false}],clips:[],phase:1,
+  log:[{type:'controllo',phase:1},{type:'ipotesi',phase:1},{type:'controllo',phase:1,reliable:false}]};
+ const result=()=>P.evaluate(s,list[0]).result.map(v=>v[1]);
+ assert.equal(result()[5],false);assert.equal(result()[2],false);
+ s.log.at(-1).reliable=true;s.records.push({who:'Studente',repeat:false});
+ assert.ok(result()[5]);assert.ok(result()[2]);
+});
+test('Battito · distinguere tempi condivisi, confronti per fase circolare e stati diversi',()=>{
+ const r={phase:1,at:4000};
+ const prior={phase:0,frames:[{at:5000,phase:.01,live:true}]};
+ const a={phase:1,frames:[{at:5100,phase:.01,live:false},{at:5000,phase:.99,live:true}]};
+ const b={phase:1,frames:[{at:16000,phase:.94},{at:17000,phase:.86},{at:17100,phase:.5}]};
+ assert.equal(Rit.closest([prior,b,a],r),a);
+ assert.equal(Rit.sync(a,r,1008,.02).delta,-8);
+ assert.equal(Rit.sync(a,r,1100,.02).delta,null);
+ assert.equal(Rit.sync(b,r,9000,.01).frame.phase,.94);
+ assert.equal(Rit.sync(b,r,121,null),null);
+});
+test('Fonendoscopio · inviluppi deterministici, campana e variabilità fra battiti',()=>{
+ const pos={x:610,y:390},beat={pump:true,s1:45,s2:335,qrs:1200};
+ const audio=(qrs,bell=false)=>Rit.sound('im',{...beat,qrs},Rit.weights('im',pos,'laterale','espira',bell));
+ const a=audio(1200);
+ assert.deepEqual(a,audio(1200));assert.notDeepEqual(a,audio(1700));assert.notDeepEqual(a,audio(1200,true));
+ assert.ok(a.slice(0,360).every(t=>t===0));assert.ok(a.every(t=>Number.isFinite(t)&&Math.abs(t)<1));
+});

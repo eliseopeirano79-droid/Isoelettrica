@@ -2,7 +2,7 @@
    non scrive nella visita e non riceve testo libero o oggetti clinici grezzi. */
 (function(root){
 'use strict';
-const fields=['opening','onset','negative','drugs','history','witness','adherence','allergy','cosc','resp','skin','chest','polso','ox','monitor','circ','pa','k','consult','old'];
+const fields=['opening','onset','negative','drugs','history','witness','adherence','allergy','trigger','postura','cosc','resp','skin','chest','polso','ox','monitor','circ','pa','k','consult','old'];
 function context(c,s,review=false){
  if(!s)return {sezione:'Visita interattiva'};
  const out={sezione:'Visita interattiva',eta:c.person.eta,sesso:c.person.sesso,esame:s.mode===2,

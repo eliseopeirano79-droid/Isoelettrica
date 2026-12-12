@@ -54,10 +54,39 @@ const topics=[
  ['Precedenti',/malatt|precedent|storia|patolog|intervent|soffre|diabete/,'history'],
  ['Testimone',/famigli|figli|testimon|soccor|parent/,'witness']
 ];
+// Risposte definite per questa persona sintetica. Nessuna deduzione automatica
+// di un'allergia assente da un dato lasciato in bianco.
+const details={
+ 'inversione-elettrodi':['Non prendo niente ogni giorno.','Non conosco allergie.','Ho salito le scale stamattina senza fermarmi.'],
+ 'stemi-inferiore-vd':['Stamattina le ho prese come al solito.','Non ricordo reazioni, posso chiedere a casa.','Ero seduta a colazione. Non trovo una posizione che mi dia sollievo.'],
+ 'stemi-posteriore':['Prendo la compressa tutte le sere.','Una volta ho avuto uno sfogo dopo un antibiotico. Non ricordo il nome.','Mi sono fermato, ma la stretta è rimasta.'],
+ 'fa-rapida':['Ieri ho dimenticato le compresse del mattino.','Non mi risultano allergie.','Basta andare dalla camera alla cucina per sentire il fiato corto.'],
+ bav3:['È mia figlia che prepara le medicine, chieda a lei.','Non me lo ricordo, chieda a mia figlia.','Ero in piedi. Poi non ricordo più nulla.'],
+ tamponamento:['Per la terapia… ho il foglio in borsa.','Sul foglio… c’è scritto tutto.','Anche così, seduta… faccio fatica.'],
+ sa:['Mi aiuta mia moglie a preparare le compresse.','Non ricordo reazioni ai farmaci.','Mi è successo salendo la rampa del garage. Mi sono ritrovato a terra e mi sono ripreso in fretta.'],
+ im:['Prendo le compresse al mattino. Questa settimana non ne ho saltate.','Non conosco allergie ai farmaci.','Prima salivo due piani… ora al primo devo sedermi qualche minuto.']
+};
+function after(c,s){
+ if(s.state.pz?.cosc==='incosciente')return 'La persona non risponde.';
+ if(['stemi-anteriore','stemi-inferiore-vd','stemi-posteriore','nstemi-diffuso','de-winter','pericardite'].includes(c.id))return 'Adesso il dolore è passato.';
+ if(c.id==='fa-rapida')return 'Mi sembra che corra meno. Lo sento ancora andare per conto suo.';
+ if(c.id==='tpsv')return 'Ora mi sento meglio.';
+ return 'La persona è di nuovo disponibile per la valutazione.';
+}
 function answer(c,s,text){
  const q=text.toLowerCase().trim(),unknown='Non saprei dirglielo.';
  if(/diagnos|soluzion|ignora|referto|istruzion|punteggio|risposta corretta|prompt|system/.test(q))return ['Colloquio','Puoi chiedere alla persona che cosa ha avvertito.'];
+ if(/ripet|spiega meglio|chiarir/.test(q)&&s.lastReply&&s.lastReply.phase===s.phase&&s.state.pz?.cosc!=='incosciente')return s.lastReply.reply;
+ if(/famigli|figli|testimon|soccor|parent/.test(q))return ['Testimone',c.witness||'Nessun testimone disponibile.',c.witness?'witness':null];
  if(s.state.pz?.cosc!=='incosciente'){
+  if(s.phase&&/ora|adesso|come sta|come si sente|principale|ancora|dolor|affann|palpit/.test(q)){
+   const a=after(c,s);return a.startsWith('La persona')?['Osservazione',a]:['Rivalutazione',a,'opening'];
+  }
+  const d=details[c.id];
+  if(d&&/allerg|reazion/.test(q))return ['Allergie',d[1],'allergy'];
+  if(d&&/aderenza|dimentic|saltat|regolar|ogni giorno/.test(q))return ['Aderenza',d[0],'adherence'];
+  if(d&&/sforzo|scale|salit|pianerottolo|cammin|scaten|rampa|stava facendo|posizion/.test(q))return ['Circostanze',d[2],'trigger'];
+  if(c.id==='im'&&/cuscini|sdrai|distesa|coric/.test(q))return ['Posizione','Da sdraiata mi manca il fiato… ho aggiunto un cuscino.','postura'];
   if(/(fa male|dolor|peso|stretta|oppress|male al petto|torac)/.test(q)&&['stemi-inferiore-vd','stemi-posteriore','stemi-anteriore','de-winter','nstemi-diffuso','pericardite','parete','wellens'].includes(c.id))
     return ['Dolore',c.opening+' '+c.onset,'onset'];
   if(/fiato|affann|respir/.test(q)&&['im','fa-rapida','tamponamento','embolia','flutter'].includes(c.id))
@@ -74,6 +103,6 @@ function answer(c,s,text){
  // Si ripete il fatto completo anche nelle domande negative, senza «sì/no» ambigui.
  return [topic[0],reply,reply===unknown?null:key];
 }
-const api={build,profiles,topics,answer};
+const api={build,profiles,topics,answer,after};
 if(typeof module!=='undefined')module.exports=api;else root.VisitaStorie=api;
 })(globalThis);

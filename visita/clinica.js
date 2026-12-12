@@ -7,27 +7,43 @@ function create(ctx){
  s.listens??=[];s.measure??={};s.extensions??=[];s.labs??=[];
  const echo=root.VisitaEco?.create(ctx);
  const tabs=[['exam','Esame'],['listen','Ascolta'],['eco','Eco'],['plan','Decisioni']];
- let lastV,lastPulse,prevDraw=0,replay,lung=0;
+ let lastV,lastPulse,prevDraw=0,replay,lung=0,quote,reviewUntil=0;
  const time=()=>3000+s.ms-s.epoch;
  const stats=()=>R.windowStats(ctx.stream,time(),s.state,Math.min(time(),10000));
  const weights=()=>R.weights(c.id,s.tip||{x:490,y:280},s.post,t.breath,t.bell);
- function silence(){audio.close();if(t.speaking)root.speechSynthesis?.cancel();}
+ function hush(){
+  if(!quote)return;
+  quote.cap.textContent=quote.u.text;quote=null;root.speechSynthesis?.cancel();
+ }
+ function silence(){audio.close();hush();reviewUntil=0;}
  function visible(on,page){silence();echo?.visible(on&&page==='eco');}
- function say(line){
-  if(!t.speaking||!root.speechSynthesis||s.state.pz.cosc==='incosciente')return;
+ function say(line,greeting=false){
+  hush();
+  const cap=$(greeting?'#vsGreeting':'#vsSpeech');
+  if(!cap||!line||line.startsWith('La persona')||!t.speaking||!root.speechSynthesis||s.state.pz.cosc==='incosciente')return;
   const voice=root.speechSynthesis.getVoices().find(v=>v.localService&&v.lang.startsWith('it'));
   if(!voice)return notice('Voce italiana locale assente. Continua con i sottotitoli.');
-  const u=new SpeechSynthesisUtterance(line);u.voice=voice;u.rate=s.state.fr>22?.8:1;root.speechSynthesis.cancel();root.speechSynthesis.speak(u);
+  const u=new SpeechSynthesisUtterance(line);u.voice=voice;u.rate=s.state.fr>22?.8:1;
+  quote={u,cap};
+  u.onboundary=e=>{
+   if(quote?.u!==u||!cap.isConnected||e.name!=='word')return;
+   const i=e.charIndex,j=i+(e.charLength||line.slice(i).match(/^\S+/)?.[0].length||1);
+   const mark=document.createElement('mark');mark.textContent=line.slice(i,j);
+   cap.replaceChildren(line.slice(0,i),mark,line.slice(j));
+   s.parlaFino=s.ms+700;
+  };
+  u.onend=u.onerror=()=>{if(quote?.u===u){cap.textContent=line;quote=null;s.parlaFino=s.ms;}};
+  root.speechSynthesis.speak(u);
  }
  function tick(dt,at){
   const k=R.read(ctx.stream,at,s.state);
   if(k.qrs!=null&&k.qrs!==lastV){
    lastV=k.qrs;
 
-   if(ctx.page==='listen'&&audio.active&&s.tip)audio.play(R.sound(c.id,k,weights()),8000,k.elapsed/1000);
+   if(ctx.page==='listen'&&audio.active&&s.tip&&s.ms>=reviewUntil)audio.play(R.sound(c.id,k,weights()),8000,k.elapsed/1000);
   }
   if(k.pulse&&k.elapsed>=k.delay&&lastPulse!==k.qrs){lastPulse=k.qrs;ctx.body?.battito();}
-  if(ctx.page==='listen'&&audio.active&&s.tip&&s.state.fr&&s.ms>=lung){
+  if(ctx.page==='listen'&&audio.active&&s.tip&&s.ms>=reviewUntil&&s.state.fr&&s.ms>=lung){
    const data=new Float32Array(2000),breath=Math.sin(s.ms/60000*s.state.fr*2*Math.PI),a=weights().lung*(.013+.033*Math.max(0,breath));
    const rand=root.ECG.rng(s.seed+Math.floor(s.ms));
    for(let i=1;i<data.length;i++)data[i]=.63*data[i-1]+a*(rand()-.5)*Math.sin(Math.PI*i/data.length);
@@ -60,6 +76,7 @@ function create(ctx){
   const type=old?'controllo':'misura';
   s.measure[key]={at:s.ms,label,value,quality,phase:s.phase};q[key]=value;
   log(label,value+' · '+quality,type);
+  s.log.at(-1).reliable=!/non attendibile|inattendibile|non affidabile|inadeguato|artefatto/.test(quality);
  }
  function exam(){
   $('#vsStage').innerHTML=`<div class="vs-report"><div class="vs-tag">ESAME AL LETTO</div><h2>Osserva e misura</h2>
@@ -220,9 +237,9 @@ function create(ctx){
   if(s.paused)return notice('Riprendi il tempo prima di cambiare stato clinico.');
   if(!$('#vsCheck').checked&&!['compressioni','osserva','specialista'].includes(choice))return notice('Prima verifica rischi e dati mancanti.');
   if(choice==='compressioni'){s.help=true;log('Allerta équipe');}
-  s.choice=choice;log('Decisione · '+P.choices[choice],s.notes[2]||'','ipotesi');
   const next=P.next(c,s,choice),lab=['membrana','elettroliti'].includes(choice);
   if(lab&&!q.k?.includes('mmol/L'))return notice('Dati di laboratorio insufficienti per simulare questa scelta.');
+  s.choice=choice;log('Decisione · '+P.choices[choice],s.notes[2]||'','ipotesi');
   if(next){
    if(s.pending){
     const duration=Math.floor(s.ms-s.pending.at);
@@ -232,10 +249,12 @@ function create(ctx){
    }
    s.phase++;s.state=structuredClone(c.states[next]);s.epoch=s.ms;
    if(c.id==='iperkaliemia'&&next==='spostato')s.state.ecg[1].k=5.9;
-   s.opening=s.state.pz.cosc==='incosciente'?'La persona non risponde.':s.state.txt;
+   s.opening=root.VisitaStorie.after(c,s);
+   for(const k of Object.keys(s.measure))delete q[k];
    s.pose=null;
    ctx.bootStream();ctx.stream.ensure(3000);posture();lastV=null;lastPulse=null;
-   log('Dopo l’intervento dell’équipe',s.state.txt,'decorso');
+   log('Nuova fase dello scenario','Rivaluta la persona. Le misure precedenti restano nella cronologia.','decorso');
+   (s.outcomes??=[]).push({at:s.ms,text:s.state.txt||'Rivaluta i reperti disponibili.'});
    if(ctx.eco){echo.dispose();ctx.eco.remove();ctx.eco=null;}
   }else log('Rivalutazione richiesta','Nessun cambiamento fisiologico documentato per questa scelta.');
   plan();ctx.save();
@@ -274,7 +293,7 @@ function create(ctx){
  function action(cmd,i){
   if(tabs.some(([id])=>id===cmd))return go(cmd);
   switch(cmd){
-   case 'voice':t.speaking=!t.speaking;go('letto');if(t.speaking)say(s.opening);break;
+   case 'voice':t.speaking=!t.speaking;go('letto');if(t.speaking)say(s.opening,true);break;
    case 'post':s.post=i;posture();log('Postura',i);go(ctx.page);break;
    case 'measure':log('Posizionamento assistito',i,'strumento');measure(i);break;
    case 'arm':go('arm');break;
@@ -289,7 +308,7 @@ function create(ctx){
    case 'count':beginCount();break;
    case 'counts':go('counts');break;
    case 'take':if(!s.tip)return notice('Appoggia prima il fonendoscopio.');s.listens.push({point:{...s.tip},post:s.post,at:s.ms,phase:s.phase,breath:t.breath,bell:t.bell,weights:weights(),beat:R.read(ctx.stream,time(),s.state)});log('Auscultazione',$('#vsIntensity').textContent,'misura');listen();break;
-   case 'hear':{const a=s.listens[i];t.point=s.tip={...a.point};t.bell=a.bell;t.breath=a.breath;listen();if(audio.enable())audio.play(R.sound(c.id,a.beat,a.weights),8000);break;}
+   case 'hear':{const a=s.listens[i];t.point=s.tip={...a.point};t.bell=a.bell;t.breath=a.breath;audio.stop();reviewUntil=s.ms+620;listen();if(audio.enable())audio.play(R.sound(c.id,a.beat,a.weights),8000);break;}
    case 'priority':s.priority=i;log('Priorità',({urgent:'Immediata',early:'Precoce',scheduled:'Programmata'})[i]);plan();break;
    case 'order':order(i);break;
    case 'skip':{
@@ -303,9 +322,9 @@ function create(ctx){
    case 'again':{const a=s.extensions[i];s.extra=ext.begin(a.kind);s.extra.pads=structuredClone(a.pads);go('extra');break;}
    case 'extend':extend();break;
    case 'beat':{
-    go('beat');const r=s.records[i];replay=R.review(ctx,r,s.clips.filter(a=>a.phase===r.phase&&a.frames.length).sort((a,b)=>b.frames.length-a.frames.length)[0]);break;
+    go('beat');const r=s.records[i];replay=R.review(ctx,r,R.closest(s.clips,r));break;
    }
-   case 'slow':if(audio.enable()&&replay)audio.play(replay(),8000,0,.5);break;
+   case 'slow':audio.stop();if(audio.enable()&&replay)audio.play(replay(),8000,0,.5);break;
    case 'backreport':ctx.finish();break;
    case 'one':{
     const r=s.records[i],w=+$('#vsChange'+i).value;
@@ -320,13 +339,13 @@ function create(ctx){
  }
  function report(){
   const z=P.evaluate(s,c);
-  return s.extensions.filter(a=>a.leads).map(a=>`<details><summary>${a.label} · ${a.names.join(' ')}</summary><p>${ext.modes[a.kind].landmarks}</p>${a.names.map((n,j)=>'<p>'+n+' · '+(a.reasons[j]||'sede modellata')+'</p>').join('')}</details>`).join('')+`<h3>Valutazione formativa</h3>${z.corrected?'<p>Correzione manuale riuscita dopo la richiesta neutra. L’errore iniziale non viene conteggiato di nuovo.</p>':''}
+  return (s.outcomes||[]).map(o=>'<p>'+fmt(o.at)+' · Esito di scenario dopo il percorso simulato · '+esc(o.text)+'</p>').join('')+s.extensions.filter(a=>a.leads).map(a=>`<details><summary>${a.label} · ${a.names.join(' ')}</summary><p>${ext.modes[a.kind].landmarks}</p>${a.names.map((n,j)=>'<p>'+n+' · '+(a.reasons[j]||'sede modellata')+'</p>').join('')}</details>`).join('')+`<h3>Valutazione formativa</h3>${z.corrected?'<p>Correzione manuale riuscita dopo la richiesta neutra. L’errore iniziale non viene conteggiato di nuovo.</p>':''}
   <p>${esc(z.focus||'Ragionamento clinico')} · il testo libero richiede discussione con il docente.</p>
   ${z.result.map(([k,v])=>`<div class="vs-score"><b>${k}</b> · ${typeof v==='string'?v:v?'Evidenza raccolta':'Da rivedere'}</div>`).join('')}
   ${z.improve.map(([k,v,msg])=>`<p>${msg}</p>`).join('')}${echo?.report()||''}`;
  }
  function open(k){({exam,arm:onArm,listen,counts:showCounts,plan,extra:extension,eco:()=>echo?.open()})[k]?.();}
- return {tabs,open,action,tick,bed,report,visible,extra,showExtra,archiveLinks,tocco,say,silence,dispose(){silence();echo?.dispose();}};
+ return {tabs,open,action,tick,bed,report,interactive:echo?.interactive,visible,extra,showExtra,archiveLinks,tocco,say,silence,dispose(){silence();echo?.dispose();}};
 }
 root.VisitaClinica={create};
 })(window);

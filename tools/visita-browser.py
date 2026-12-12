@@ -140,6 +140,16 @@ def parcours():
         p.locator('#vsCheck').check();do('decide')
         do('exam');do('measure-polso');do('review');do('finish')
         assert p.locator('#vs .vs-score').count()==7
+        if choice=='drenaggio' or hyp.startswith('Versamento'):
+            cursor=p.locator('#vsPeriTime')
+            cursor.focus();cursor.press('Home')
+            texts=[]
+            for j in range(1+int(cursor.get_attribute('max'))):
+                texts.append(p.locator('#vsPeri').inner_text())
+                cursor.press('ArrowRight')
+            assert any('Introflessione' in txt for txt in texts)==(choice=='drenaggio')
+            p.locator('#vsPeri').scroll_into_view_if_needed()
+            snap('28-'+choice)
         do('list')
     p.locator('#vsMode').select_option(index=2)
     assert 'mmHg' in consult(2)
@@ -177,6 +187,9 @@ def parcours():
         assert not f.locator('#ecoValuta').is_visible()
         assert not f.locator('#ecoValv').is_visible()
         f.locator('#ecoTD').click();do('frame')
+        if i in (5,8):
+            do('clip')
+            p.locator('#vsClipState').get_by_text('Salvataggio',exact=False).wait_for(timeout=45000)
         if i==6:
             f.locator('summary').filter(has_text='Orientamento e profondità').click()
             fan=f.locator('#ecoFan')

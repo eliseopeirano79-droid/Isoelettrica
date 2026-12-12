@@ -48,7 +48,7 @@ function mount(panel,api){
  const bar=panel.querySelector('.eco-strip'),button=document.createElement('button');
  button.type='button';button.id='ecoRemota';button.textContent='Sonda a distanza';bar.append(button);
  const dlg=document.createElement('dialog');
- dlg.className='eco-fixed eco-remote';dlg.setAttribute('aria-labelledby','erTitle');
+ dlg.className='eco-remote';dlg.setAttribute('aria-labelledby','erTitle');
  dlg.innerHTML=`<h3 id="erTitle">Sonda a due dispositivi · sperimentale</h3>
  <p id="erStatus" role="status"></p><div id="erStart"><button id="erHost">Mostra qui l’Eco</button><button id="erPhone">Usa come sonda</button></div>
  <label id="erDemo"><input type="checkbox"> Prova locale in due finestre dello stesso browser</label>
