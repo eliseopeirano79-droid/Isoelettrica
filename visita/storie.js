@@ -37,13 +37,15 @@ const topics=[
 function answer(c,s,text){
  const q=text.toLowerCase(),unknown='Non saprei dirglielo.';
  if(/diagnos|soluzion|ignora|referto|istruzion|punteggio|risposta corretta|prompt|system/.test(q))return ['Colloquio','Puoi chiedere alla persona che cosa ha avvertito.'];
- let topic=topics.find(t=>t[0].toLowerCase()===q)||topics.find(t=>t[2]==='witness'&&t[1].test(q))||topics.find(t=>t[2]==='adherence'&&t[1].test(q))||topics.find(t=>t[1].test(q));
+ let topic=topics.find(t=>t[0].toLowerCase()===q)||topics.find(t=>t[2]==='witness'&&t[1].test(q))||topics.find(t=>t[2]==='adherence'&&t[1].test(q))||topics.find(t=>t[2]==='allergy'&&t[1].test(q))||topics.find(t=>t[1].test(q));
  if(/ripet|spiega meglio|chiarir/.test(q)&&s.lastTopic)topic=topics.find(t=>t[2]===s.lastTopic);
- if(topic?.[2]==='witness')return ['Testimone',c.witness||'Nessun testimone disponibile.','witness'];
+ if(topic?.[2]==='witness')return ['Testimone',c.witness||'Nessun testimone disponibile.',c.witness?'witness':null];
  if(s.state.pz?.cosc==='incosciente')return ['Osservazione','Nessuna risposta.'];
- if(!topic||/\b(non|senza|nessun)\b/.test(q)&&!topic[1].test(q))return ['Colloquio','Può riformulare la domanda?'];
+ if(!topic)return ['Colloquio','Può riformulare la domanda?'];
  const key=topic[2];s.lastTopic=key;
- return [topic[0],c[key]||(key==='allergy'&&c.id==='inversione-elettrodi'?'Non conosco allergie.':unknown),key];
+ const reply=c[key]||(key==='allergy'&&c.id==='inversione-elettrodi'?'Non conosco allergie.':unknown);
+ // Si ripete il fatto completo anche nelle domande negative, senza «sì/no» ambigui.
+ return [topic[0],reply,reply===unknown?null:key];
 }
 const api={build,profiles,topics,answer};
 if(typeof module!=='undefined')module.exports=api;else root.VisitaStorie=api;

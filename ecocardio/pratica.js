@@ -1,0 +1,82 @@
+/* Criteri geometrici per il simulatore. Le tolleranze sono didattiche,
+   non soglie per interpretare un'ecografia clinica. */
+(function(root){
+'use strict';
+const targets={
+ plax:['VS AS Ao','Se manca la radice aortica, orienta il piano lungo il tratto di efflusso.'],
+ 'psax-ao':['Ao','Inquadra la radice, poi ruota fino a una sezione trasversa.'],
+ 'psax-mv':['VS','Se vedi papillari al posto dei lembi, torna verso la base.'],
+ 'psax-pm':['VS','Cerca entrambi i papillari evitando un taglio ellittico.'],
+ 'psax-ap':['VS','Se resta l’apparato sottovalvolare, inclina verso l’apice.'],
+ 'rv-in':['AD VD','Apri l’afflusso destro inclinando verso l’anca destra.'],
+ 'rv-out':['AP','Ritrova il tronco polmonare e la sua valvola.'],
+ 'rv-focus':['VD AD','Sposta il centro sul ventricolo destro senza escludere la base.'],
+ a4c:['VS VD AS AD','Se l’apice è rotondo o escluso, fai scorrere la sonda verso l’apice reale.'],
+ a5c:['VS Ao','Se manca l’efflusso, correggi il ventaglio verso la base aortica.'],
+ a2c:['VS AS','Ruota sul contatto apicale e mantieni visibili apice e mitrale.'],
+ a3c:['VS Ao','Ruota per allineare efflusso e asse lungo sinistro.'],
+ sub:['AD VD','Se manca il cuore oltre il fegato, riduci l’angolo col piano addominale.'],
+ 'sub-vci':['VCI','Segui la cava fino alla giunzione con l’atrio destro.'],
+ supra:['Arco','Segui la curvatura longitudinale fra aorta ascendente e discendente.']
+};
+function quality({id,labels,apex,annulus,signal,angle=0}){
+ const [needed,hint]=targets[id]||['','Rivedi la sezione.'];
+ const missing=needed.split(' ').filter(k=>!labels.includes(k));
+ const short=['a4c','a2c'].includes(id)&&(!apex||!annulus);
+ const msg=!signal?'Settore senza segnale anatomico utile.':short?'Apice o piano mitralico escluso. Volumetria inaffidabile.':
+ missing.length?'Reperi insufficienti · '+missing.join(', '):angle>14?'Piano obliquo rispetto alla proiezione richiesta.':'Reperi geometrici principali presenti. Verifica contorni e ombre.';
+ return {ok:!!signal&&!short&&!missing.length&&angle<=14,short,missing,hint,msg,labels};
+}
+function continuous(jets,o,d,max,step){
+ // Inviluppo di ogni getto lungo il fascio. Nessuna profondità restituita.
+ const out=[];
+ for(const jet of jets){
+  const axial=-jet.v*(jet.d[0]*d[0]+jet.d[1]*d[1]+jet.d[2]*d[2]);
+  let peak=0;
+  for(let t=0;t<=max;t+=step){
+   const x=o[0]+d[0]*t-jet.o[0],y=o[1]+d[1]*t-jet.o[1],z=o[2]+d[2]*t-jet.o[2];
+   const u=x*jet.d[0]+y*jet.d[1]+z*jet.d[2];if(u<0||u>jet.L)continue;
+   const r=(jet.w0+(jet.w1-jet.w0)*u/jet.L)/2;
+   const f=r>0?1-Math.max(0,x*x+y*y+z*z-u*u)/(r*r):0;
+   peak=Math.max(peak,f);
+  }
+  if(peak>0)out.push(axial*peak);
+ }
+ return out;
+}
+function instrument(panel,api){
+ const bar=panel.querySelector('.eco-strip'),history=[];
+ const make=(label,id,action)=>{
+  const b=document.createElement('button');b.type='button';b.textContent=label;b.id=id;b.onclick=action;bar.append(b);return b;
+ };
+ const previous=make('Posa precedente','ecoIndietro',()=>{if(history.length)api.resume(history.pop());previous.disabled=!history.length;});
+ previous.disabled=true;
+ function remember(e){
+  if(e.target.closest('#ecoIndietro')||!e.target.closest('#eco3d,#ecoRot,#ecoFan,#ecoInc,#ecoVistaAttiva,#ecoZero,#ecoAllena,#ecoViste'))return;
+  const p=api.pose();if(!p)return;
+  history.push(p);if(history.length>12)history.shift();previous.disabled=false;
+ }
+ panel.addEventListener('pointerdown',remember,true);
+ panel.addEventListener('keydown',e=>{if(e.key.startsWith('Arrow'))remember(e);},true);
+ make('−1 fotogramma','ecoFramePrev',()=>api.step(-1));
+ make('+1 fotogramma','ecoFrameNext',()=>api.step(1));
+ const q=make('Valuta taglio','ecoValuta',()=>{
+  const v=api.frame(false)?.quality;if(!v)return;
+  out.hidden=false;out.textContent=v.msg+(v.ok?'':' '+v.hint);
+ });
+ const out=document.createElement('output');out.hidden=true;out.id='ecoQualita';bar.after(out);
+ const lesson=make('Stesso flusso','ecoFlussoFisso',()=>{
+  if(!api.pose())return;
+  const pair=api.pair();
+  if(!pair)return;
+  const dlg=document.createElement('dialog');dlg.className='eco-fixed';
+  dlg.innerHTML=`<h3>Stesso istante, stessa velocità</h3><div>${pair.map(a=>`<figure><img src="${a.image}" alt="Settore Doppler"><figcaption>Scala ${a.scale} cm/s · guadagno ${a.gain}</figcaption></figure>`).join('')}</div>
+  <label>Perché cambia l’aspetto del getto?<textarea rows="2"></textarea></label>
+  <details><summary>Confronta il ragionamento</summary>Il limite di Nyquist determina quando compare l’aliasing. Il guadagno cambia la visibilità del segnale debole. Il flusso è rimasto fermo. L’area colorata da sola non classifica il rigurgito.</details><button>Chiudi</button>`;
+  document.body.appendChild(dlg);dlg.querySelector('button').onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();dlg.showModal();
+ });
+ return {q,lesson};
+}
+const api={targets,quality,continuous,instrument};
+if(typeof module!=='undefined')module.exports=api;else root.EcoPratica=api;
+})(globalThis);

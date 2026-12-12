@@ -4,6 +4,7 @@
 'use strict';
 const E=root.VisitaECG,H=root.VisitaStorie,A=root.ISO_APP,esc=A.esc;
 const catalog=H.build(root.ISO_CASI_DATI,root.ISO_AMBULATORIO);
+root.VisitaPercorsi.extraCases(catalog);
 const $=q=>document.querySelector('#vs '+q), fmt=ms=>new Date(ms).toISOString().slice(11,19);
 const btn=(a,t,cls='')=>`<button type="button" class="${cls}" data-do="${a}">${t}</button>`;
 const feedback='Prima di refertare, controlla la qualità dell’acquisizione e ripeti l’ECG';
@@ -40,16 +41,17 @@ function launch(home){
 }
 function list(){
  const token=++request;
- if(s){save();s=null;}dispose();page='elenco';
+ if(s)save();dispose();s=null;page='elenco';
  host.innerHTML=`<div class="vs-index"><div class="vs-row">${btn('home','‹ Casi clinici')}<span class="vs-tag">SIMULAZIONE · ADULTI</span></div>
  <h2>Visita interattiva</h2><p>Incontra la persona, raccogli la storia e scegli gli strumenti. I fogli restano disponibili per il confronto.</p>
- <div class="vs-row"><label>Percorso <select id="vsMode"><option>Apprendimento</option><option>Autonomo</option><option>Prova pratica OSCE</option></select></label>
- <label>Variante <select id="vsVariant"><option>Prima visita</option><option>ECG dal collega</option><option>Secondo profilo</option></select></label></div>
- <div class="vs-cards">${catalog.map((p,i)=>`<article ${i>=8?'class="vs-other"':''}><span>${String(i+1).padStart(2,'0')}　/　${p.person.sesso==='F'?'Donna':'Uomo'}, ${p.person.eta} anni</span>
+ <div class="vs-row"><label>Percorso <select data-native id="vsMode"><option>Apprendimento</option><option>Autonomo</option><option>Prova pratica OSCE</option></select></label>
+ <label>Variante <select data-native id="vsVariant"><option>Prima visita</option><option>ECG dal collega</option><option>Secondo profilo</option></select></label></div>
+ <label><input id="vsLite" type="checkbox"> Scena leggera senza ombre</label><div class="vs-cards">${catalog.map((p,i)=>`<article ${i>=8?'class="vs-other"':''}><span>${String(i+1).padStart(2,'0')}　/　${p.person.sesso==='F'?'Donna':'Uomo'}, ${p.person.eta} anni</span>
  <h3>${esc(p.title)}</h3><div class="vs-row">${btn('start-'+i,'Entra →',i===0?'hot':'')}<span id="vsResume${i}"></span></div></article>`).join('')}</div>
  <p class="vs-notice" role="status">Casi sintetici per esercitazione. Le stazioni oltre le prime otto hanno approfondimento variabile. Nessuna validazione clinica indipendente.</p>
  ${btn('clear','Gestisci i salvataggi')}</div>`;
  $('#vsMode').selectedIndex=mode;
+ try{$('#vsLite').checked=localStorage.getItem('vs-light')==='1';}catch{}
  const update=async()=>{
   const variant=$('#vsVariant').selectedIndex;mode=$('#vsMode').selectedIndex;
   try{
@@ -69,23 +71,27 @@ async function start(i,resume){
  try{saved=await archive(k);}catch{}
  if(token!==request||!host)return;
  if(!resume&&saved&&!confirm('Iniziare da capo e sostituire questa visita salvata?')){list();return;}
- c=catalog[i];mode=m;
+ const light=$('#vsLite').checked;c=catalog[i];mode=m;
  s=(resume&&saved)||{key:k,index:i,variant:v,mode:m,seed:481+i*19+v,phase:0,ms:0,epoch:0,state:structuredClone(c.initial),pads:[],art:{},log:[],records:[],clips:[],labs:[],known:{},notes:{},tools:{},sel:-1,wire:null,paused:false};
  s.opening=s.state.pz?.cosc==='incosciente'?'La persona non risponde.':c.opening;
  aux=root.VisitaClinica?.create(ctx);
- bootStream();
  if(!saved||!resume){
   log('Ingresso',s.opening);
+  if(v===2 && c.id==='inversione-elettrodi')s.state.ecg[1].hr=68;
   if(v===1){
+   bootStream();
    s.pads=E.clean();E.connect(s.pads,0,1);s.consent=true;s.ready=true;
    s.records.push(record('Collega'));s.ms+=10000;log('Consegna','ECG A del collega','ereditato');
   }
  }
+ bootStream();
  host.innerHTML=`<header><div class="vs-row">${btn('list','‹ Visite')}<strong>${esc(c.name)} · ${c.person.eta} anni</strong><span id="vsTime"></span>${btn('pause','Pausa')}${btn('help','Chiama aiuto','help')}${btn('save','Salva')}${btn('json','JSON')}</div></header>
  <nav class="vs-row" aria-label="Strumenti della visita"></nav><div class="vs-notice" role="status"></div>
  <div class="vs-main"><div class="vs-area"><div id="vsPatient" class="casi-stage"></div><div id="vsStage" hidden></div></div><aside></aside></div>`;
  const p=$('#vsPatient');
- body=root.ISO_PAZIENTE?.crea(p,{visita:true});
+ s.skin='#'+root.VisitaCorpo.palettes[(s.index+s.variant*5)%8][0].toString(16);
+ try{localStorage.setItem('vs-light',light?'1':'0');}catch{}
+ body=root.ISO_PAZIENTE?.crea(p,{visita:true,stato:()=>s,leggera:!!light});
  function fallback(){
   if(!s||!p.isConnected)return;
   body?.distruggi();body=null;
@@ -95,7 +101,10 @@ async function start(i,resume){
  go(s.pending?'ecg':v===1&&!resume?'fogli':'letto');
  prev=0;tickId=requestAnimationFrame(tick);
 }
-function bootStream(){stream=E.source(A,s.state.ecg,s.seed+s.phase);}
+function bootStream(){
+ stream=E.source(A,s.state.ecg,s.seed+s.phase);
+ for(let t=0;t<=s.ms-s.epoch+60000;t+=60000)stream.ensure(t+3000);
+}
 function posture(){
  body?.imposta({...s.state.pz,fr:s.state.fr,post:s.post||s.state.pz.post,visita:true,monitor:s.tools.monitor,profilo:s.index+s.variant*5},c.person);
 }
@@ -161,6 +170,7 @@ function talk(){
  const answers=s.log.filter(e=>e.type==='storia').slice(-2);
  $('aside').innerHTML=`<div class="vs-tag">${esc(c.title)}</div><h2>${esc(c.name)}</h2><blockquote>${esc(s.opening)}</blockquote>
  ${answers.map(e=>`<p><b>${esc(e.action)}</b><br>${esc(e.result)}</p>`).join('')}
+ ${body?'<div class="vs-row">'+btn('cam-letto','Letto')+btn('cam-head','Volto')+btn('cam-spine02','Torace')+btn('cam-wrist.L','Arti')+(s.tools.monitor?btn('cam-monitor','Monitor'):'')+'</div>':''}
  <form id="vsAsk"><input aria-label="Domanda al paziente" placeholder="Da quando? Farmaci?" maxlength="160">${btn('ask','Chiedi')}</form>
  <div class="vs-row">${H.topics.slice(0,3).map(([q],i)=>btn('q-'+i,q)).join('')}</div>
  <details><summary>Farmaci, precedenti e testimoni</summary><div class="vs-row">${H.topics.slice(3).map(([q],i)=>btn('q-'+(i+3),q)).join('')}</div></details>
@@ -180,7 +190,13 @@ function ecg(){
   if(moving)return;log('Montaggio',s.pads.map(p=>[p.x,p.y,p.wire,p.contact]),'tecnica');controls();
  });
  else {root.VisitaMappa.mount($('.vs-map'),s,()=>{});$('.vs-map').inert=true;}
+ if(map)zoom();
  controls();
+}
+function zoom(){
+ const el=$('.vs-map');
+ const rect=[null,'270 120 522 365','0 0 202 666','798 0 202 666'][s.zoom||0];
+ el.setAttribute('viewBox',rect||'0 0 1000 680');
 }
 function controls(){
  const pad=s.pads[s.sel],labels=s.aha?E.sites:E.iec;
@@ -188,12 +204,12 @@ function controls(){
  const old=$('aside').scrollTop;
  $('aside').innerHTML=`<div class="vs-row"><b>ECG a riposo</b>${btn('standard',s.aha?'AHA':'IEC')}</div>
  <p>${s.wire==null?'Tocca la cute per applicare un adesivo. Trascinalo per spostarlo.':'Tocca un adesivo per collegare '+labels[s.wire]+'. Se occupato, i due cavi si scambiano.'}</p>
- <div class="vs-row">${btn('wire-clear','Adesivi · '+s.pads.length+'/10',s.wire==null?'chosen':'')}${btn('ribs',s.ribs?'Nascondi reperi':'Palpa i reperi')}</div>
+ <div class="vs-row">${btn('wire-clear','Adesivi · '+s.pads.length+'/10',s.wire==null?'chosen':'')}${btn('ribs',s.ribs?'Nascondi reperi':'Palpa i reperi')}${btn('zoom',['Ingrandisci torace','Arti destri','Arti sinistri','Tutta la mappa'][s.zoom||0])}</div>
  <div class="vs-wires">${labels.map((n,i)=>`<button data-wire="${i}" aria-pressed="${s.wire===i}" class="${s.wire===i?'chosen':''}"><i style="background:${E.colors[+!!s.aha][i]}"></i>${n}<small>${s.pads.some(p=>p.wire===i)?'●':'○'}</small></button>`).join('')}</div>
  <div class="vs-row">${btn('record','Registra ECG','hot')}${btn('letto','Al letto')}</div>
  ${pad?`<hr><b>Adesivo ${s.sel+1} · ${labels[pad.wire]||'libero'}</b>
  <div class="vs-row">${btn('move',s.move?'Tocca la nuova sede':'Sposta')}${btn('unplug','Scollega')}${btn('remove','Rimuovi')}</div>
- <label>Contatto <select id="vsContact"><option value="ok">Aderente</option><option value="debole">Instabile</option><option value="off">Staccato</option></select></label>`:''}
+ <label>Contatto <select data-native id="vsContact"><option value="ok">Aderente</option><option value="debole">Instabile</option><option value="off">Staccato</option></select></label>`:''}
  <details><summary>Condizioni di registrazione</summary>${['tremore','deriva','rete','movimento'].map(k=>`<label><input type="checkbox" data-art="${k}" ${s.art[k]?'checked':''}> ${k}</label>`).join(' ')}</details>${aux?.extra()||''}`;
  if(pad){$('#vsContact').value=pad.contact;$('#vsContact').onchange=e=>{pad.contact=e.target.value;log('Contatto '+(s.sel+1),pad.contact);};}
  $('aside').querySelectorAll('[data-art]').forEach(x=>x.onchange=()=>{s.art[x.dataset.art]=x.checked;});
@@ -231,13 +247,15 @@ function timeline(){
  return s.log.filter(l=>l.type!=='tecnica').map(l=>`<details><summary>${fmt(l.at)}　${esc(l.action)}</summary>${esc(String(l.result))}</details>`).join('');
 }
 function finish(){
+ aux?.visible(false,'fine');
  s.done=true;save();page='fine';host.dataset.page=page;tools();
  $('#vsStage').innerHTML=`<div class="vs-report"><span class="vs-tag">REVISIONE · SCENARIO SINTETICO</span><h2>${esc(c.dx)}</h2><p>${esc(c.why)}</p>
  ${s.records.map((r,i)=>`<details><summary>Foglio ${r.label} · ${r.who} · ${r.repeat?'da rivalutare':'tecnica adeguata'}</summary>
  <p>${r.issue.join(' · ')||'Nessun errore di sede rilevato.'}</p><p>${Object.keys(r.art).filter(k=>r.art[k]).join(' · ')}</p>
  <details><summary>1 · Controlla le famiglie di derivazioni</summary>Gli arti definiscono il piano frontale. Il riferimento precordiale è la media dei tre arti attivi.</details>
  <details><summary>2 · Verifica i singoli collegamenti</summary>${r.map.map((p,j)=>`<p>${E.sites[j]} · ${E.refs[j]} → ${E.sites[p.i]||'—'} (${p.type})</p>`).join('')}</details>
- ${btn('rebuild-'+i,'Ricostruisci sullo stesso segmento')} ${btn('beat-'+i,'Rivedi il battito')}</details>`).join('')}
+ <select data-native aria-label="Cambia un solo elemento" id="vsChange${i}">${E.sites.concat('Sede V1').map((site,n)=>`<option value="${n}">${site}</option>`).join('')}</select>
+ ${btn('one-'+i,'Cambia una cosa sola')} ${btn('rebuild-'+i,'Ricostruisci sullo stesso segmento')} ${btn('beat-'+i,'Rivedi il battito')}</details>`).join('')}
  ${aux?.report()||''}${btn('list','Torna alle visite')}</div>`;
  $('aside').innerHTML='<h3>Cronologia</h3>'+timeline();
 }
@@ -251,20 +269,22 @@ function click(e){
  const pad=s.pads[s.sel];
  switch(cmd){
   case 'list':list();break;
+  case 'cam':body?.inquadra(i);body?.aggiorna(0);break;
   case 'panel':host.classList.toggle('collapse');body?.misura();break;
   case 'pause':s.paused=!s.paused;prev=0;tools();visibility(active);notice(s.paused?'Tempo clinico in pausa.':'Tempo clinico attivo.');break;
   case 'save':save(true);break;
   case 'json':{
-   const exportData=s.done?s:{time:s.ms,log:s.log,pads:s.pads,records:s.records.map(({at,pads,art,leads,who})=>({at,pads,art,leads,who})),clips:s.clips.map(({pose,time})=>({pose,time}))};
+   const exportData=s.done?s:{time:s.ms,log:s.log,pads:s.pads,records:s.records.map(({at,pads,art,leads,who})=>({at,pads,art,leads,who})),clips:s.clips.map(({pose,at})=>({at,plane:pose.plane,settings:pose.settings}))};
    download(new Blob([JSON.stringify(exportData,(k,v)=>ArrayBuffer.isView(v)?Array.from(v):v)],{type:'application/json'}),'Visita.json');break;
   }
   case 'help':s.help=true;log('Richiesta di aiuto','Équipe allertata','priorità');notice('Équipe allertata. Continua la valutazione.');break;
   case 'q':ask(H.topics[i][0]);break;
   case 'ask':ask($('#vsAsk input').value);break;
   case 'consent':s.consent=true;log('Spiegazione e consenso',s.state.pz.cosc==='incosciente'?'Non esprimibile · contesto di emergenza':'«D’accordo, procediamo.»','storia');talk();break;
-  case 'ready':if(!s.consent&&s.state.pz.cosc!=='incosciente')return notice('Spiega la manovra e chiedi il consenso.');s.ready=!s.ready;log(s.ready?'Cute preparata, telo in posizione':'Torace ricoperto');talk();break;
+  case 'ready':if(!s.consent&&s.state.pz.cosc!=='incosciente')return notice('Spiega la manovra e chiedi il consenso.');s.ready=!s.ready;posture();log(s.ready?'Cute preparata, telo in posizione':'Torace ricoperto');talk();break;
   case 'letto':case 'ecg':case 'review':case 'fogli':go(cmd);break;
   case 'wire':s.wire=null;controls();map?.paint();break;
+  case 'zoom':if(map){s.zoom=((s.zoom||0)+1)%4;zoom();controls();}break;
   case 'ribs':s.ribs=!s.ribs;log('Palpazione dei reperi');controls();map?.paint();break;
   case 'standard':s.aha=!s.aha;controls();map?.paint();break;
   case 'move':s.move=!s.move;s.wire=null;controls();break;
@@ -272,6 +292,7 @@ function click(e){
   case 'remove':s.pads.splice(s.sel,1);s.sel=-1;log('Adesivo rimosso');controls();map?.paint();break;
   case 'record':
    if(s.paused)return notice('Riprendi il tempo per registrare.');
+   if(!s.ready&&s.pads.length)return notice('Riapri il telo per accedere ai contatti.');
    if(s.pending)return;
    s.pending=record('Studente');log('Avvio registrazione');go('ecg');break;
   case 'compare':log('Interpretazione',s.notes.compare||'','ipotesi');save(true);break;
@@ -283,8 +304,8 @@ function click(e){
   default:aux?.action(cmd,i,b);
  }
 }
-const ctx={get s(){return s;},get c(){return c;},get stream(){return stream;},get page(){return page;},get host(){return host;},get eco(){return eco;},set eco(v){eco=v;},$,btn,go,notice,log,save,fmt,posture,bootStream,download,papers,finish,catalog};
-document.addEventListener('visibilitychange',()=>{prev=0;if(document.hidden){save();aux?.silence();}aux?.visible(active&&!document.hidden&&!s.paused,page);});
+const ctx={get body(){return body;},get s(){return s;},get c(){return c;},get stream(){return stream;},get page(){return page;},get host(){return host;},get eco(){return eco;},set eco(v){eco=v;},$,btn,go,notice,log,save,fmt,posture,bootStream,download,papers,finish,catalog};
+document.addEventListener('visibilitychange',()=>{prev=0;if(!s)return;if(document.hidden){save();aux?.silence();}aux?.visible(active&&!document.hidden&&!s.paused,page);});
 root.addEventListener('pagehide',()=>save());
 root.addEventListener('resize',()=>body?.misura());
 root.ISO_VISITA={launch,visibility,open:()=>!!host};

@@ -80,3 +80,20 @@
 .vs .vs-paperbar{display:none}
 .vs aside label select,.vs-index select{width:auto}
 .vs .vs-wires button{width:100%}
+.vs-beat{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:20px;align-items:center}
+.vs-beat img,.vs-report img{width:100%;border-radius:14px;max-height:380px;object-fit:contain;background:#071019}
+#vsWaves,#vsMonitor{background:#071720;border-radius:12px;width:100%;padding:8px;box-sizing:border-box}
+#vsScrub{width:100%;accent-color:var(--accent)}
+#vsValve{width:100%;max-height:190px}
+.vs dl{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;padding:12px;background:var(--chip);border-radius:12px}
+.vs dd{margin:0;font-weight:600}
+.vs output{display:block;font-variant-numeric:tabular-nums}
+.vs .vs-pair{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.vs article small{display:block;color:var(--muted)}
+.vs figure{margin:0}
+.vs .vs-score{border-left:3px solid var(--sea);padding-left:12px;margin:12px 0}
+.vs-echo{position:absolute;inset:66px 0 0;width:100%;height:calc(100% - 66px);border:0;background:var(--panel)}
+.vs-echo-tools{padding:9px;white-space:nowrap;overflow-x:auto;flex-wrap:nowrap}
+.vs-echo-tools button{flex:none}
+.vs-echo-tools output{font-size:13px}
+.vs [data-cine]{width:100%}

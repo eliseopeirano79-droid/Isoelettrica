@@ -10,10 +10,11 @@
 <script src="three.min.js?v=48.0.0"></script><script src="gltfloader.js?v=48.0.0"></script>
 <script src="ambulatorio.js?v=48.0.0"></script><script src="./ecocardio/core.js?v=48.0.0"></script><script src="./ecocardio/raster.js?v=48.0.0"></script><script src="eco-anatomia.js?v=48.0.0"></script>
 <script src="eco-localizzatore2d.js?v=48.0.0"></script>
-<script src="eco-bmode-core.js?v=48.0.0"></script><script src="eco-bmode-shaders.js?v=48.0.0"></script><script src="eco-bmode.js?v=48.0.0"></script><script src="./ecocardio/simpson.js?v=48.0.0"></script><script src="./ecocardio/doppler-pw.js?v=48.0.0"></script><script src="./ecocardio/volume.js?v=48.0.0"></script><script src="./ecocardio/sezioni.js?v=48.0.0"></script><script src="./ecocardio/studio.js?v=48.0.0"></script><script src="./ecocardio/color.js?v=48.0.0"></script><script src="./ecocardio/console.js?v=48.0.0"></script><script src="eco.js?v=48.0.0"></script>
+<script src="eco-bmode-core.js?v=48.0.0"></script><script src="eco-bmode-shaders.js?v=48.0.0"></script><script src="eco-bmode.js?v=48.0.0"></script><script src="./ecocardio/simpson.js?v=48.0.0"></script><script src="./ecocardio/doppler-pw.js?v=48.0.0"></script><script src="./ecocardio/volume.js?v=48.0.0"></script><script src="./ecocardio/sezioni.js?v=48.0.0"></script><script src="./ecocardio/studio.js?v=48.0.0"></script><script src="./ecocardio/color.js?v=48.0.0"></script><script src="./ecocardio/console.js?v=48.0.0"></script><script src="./ecocardio/pratica.js?v=48.0.0"></script><script src="eco.js?v=48.0.0"></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
   const view=document.getElementById('v-eco'),id=location.hash.slice(1);
+  if(id==='visita')return;
   function prepara(){if(window.ISO_ECO && ISO_ECO.avviaCaso(id))monitor.disconnect();}
   const monitor=new MutationObserver(prepara);monitor.observe(view,{attributes:true,attributeFilter:['data-torace','data-pronto']});prepara();
 });

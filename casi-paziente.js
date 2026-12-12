@@ -11,13 +11,14 @@ const lerp = (a, b, k) => a + (b - a) * k;
 
 function crea(el, opzioni = {}) {
   if (!T || !ASPETTO) return null;
-  let renderer;
+  let renderer, profilo, superficie, dettaglio = '';
   try { renderer = new T.WebGLRenderer({ antialias: true, alpha: true }); } catch (e) { return null; }
   renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 2));
   if ('outputEncoding' in renderer && T.sRGBEncoding) renderer.outputEncoding = T.sRGBEncoding;
   renderer.setClearColor(0x000000, 0);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
-  renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12;
+  renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = opzioni.visita ? .79 : 1.12;
+  if (opzioni.visita) { renderer.setPixelRatio(Math.min(1.25,root.devicePixelRatio || 1)); renderer.shadowMap.enabled = !opzioni.leggera; }
   el.appendChild(renderer.domElement);
   renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
   renderer.domElement.setAttribute('aria-hidden', 'true');
@@ -26,6 +27,11 @@ function crea(el, opzioni = {}) {
   const cam = new T.PerspectiveCamera(34, 1, 0.1, 50);
   const orbit = { th: 0.52, ph: 0.98, r: 3.1, tx: 0, ty: 0.82, tz: -0.18, zoom: 1 };
   function piazzaCam() {
+    if (dettaglio && C.pronto) {
+      const o = dettaglio === 'monitor' ? cassa : C.ossa[dettaglio];
+      const p = o.getWorldPosition(new T.Vector3());
+      orbit.tx = p.x; orbit.ty = p.y; orbit.tz = p.z;
+    }
     const s = Math.sin(orbit.ph);
     cam.position.set(orbit.tx + orbit.r * s * Math.sin(orbit.th), orbit.ty + orbit.r * Math.cos(orbit.ph), orbit.tz + orbit.r * s * Math.cos(orbit.th));
     cam.lookAt(orbit.tx, orbit.ty, orbit.tz);
@@ -129,6 +135,10 @@ function crea(el, opzioni = {}) {
   }
   function costruisci(H) {
     C.dati = H;
+    if (opzioni.visita && root.VisitaCorpo) {
+      profilo = root.VisitaCorpo.vary(H, ultimoPz.profilo || 0);
+      M.camice.color.setHex(profilo.gown);
+    }
     const geo = C.geo = new T.BufferGeometry(), n = H.n;
     geo.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3));
     const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
@@ -144,6 +154,10 @@ function crea(el, opzioni = {}) {
     forma(ultimoPaz ? (ultimoPaz.sesso === 'F' ? 'F' : 'M') + (ultimoPaz.eta >= 62 ? 'v' : '') : 'M'); contenitore.add(mesh);
     ganci.forEach(g => { C.ossa[g.userData.osso].add(g); });
     C.pronto = true; imposta(ultimoPz, ultimoPaz);
+    if (profilo) {
+      superficie = root.VisitaCorpo.attach(T,C,scene,opzioni.stato);
+      aggiorna(400);
+    }
   }
   /* cambia la corporatura: nuove posizioni, nuovi giunti, nuova posa di riposo */
   function forma(k) {
@@ -237,13 +251,18 @@ function crea(el, opzioni = {}) {
   function imposta(pz, paz) {
     pz = pz || {}; ultimoPz = pz; ultimoPaz = paz || ultimoPaz;
     if (opzioni.visita) {
-      elettrodi.forEach(g=>g.visible=!!pz.monitor);
+      elettrodi.forEach((g,i)=>g.visible=!!pz.monitor&&i<3);
       asta.visible = gancio.visible = sacca.visible = false;
       paloM.visible = cassa.visible = !!pz.monitor;
     }
     st.postT = pz.post === 'supino' ? 0.03 : 0.6;
     st.fr = pz.fr == null ? st.fr : pz.fr; st.polso = pz.polso !== false; st.rcp = !!pz.rcp; st.cosc = pz.cosc || 'vigile'; st.mano = !!pz.mano && st.cosc !== 'incosciente';
     st.cuteT.setHex(PELLE[pz.cute] || PELLE.norm);
+    if (profilo) {
+      const tinta = st.cuteT.clone();
+      st.cuteT.setHex(profilo.skin).lerp(tinta,pz.cute === 'cianosi' ? .48 : pz.cute==='pallido' ? .34 : 0);
+      if (C.aspetto) C.aspetto.traverse(o=>{ if(o.material?.userData.privato) o.material.color.setHex(profilo.hair); });
+    }
     st.chiusiT = st.cosc === 'incosciente' ? 1 : 0; st.capoT = st.cosc === 'incosciente' ? 0.3 : st.cosc === 'confuso' ? 0.12 : 0;
     st.sudore = !!pz.sudore; st.piastre = !!pz.piastre; st.o2 = !!pz.o2;
     gocce.forEach(g => { g.visible = st.sudore; }); M.pelle.roughness = st.sudore ? 0.48 : 0.78;
@@ -281,6 +300,7 @@ function crea(el, opzioni = {}) {
     if (C.pronto) {
       const O = C.ossa;
       O.root.quaternion.setFromAxisAngle(ASSEX, post + salto * 0.09);
+      if (opzioni.visita && ultimoPz.post==='laterale') O.root.rotateY(.37);
       /* anche estese con lo schienale alzato, gambe accostate, piedi distesi sotto la coperta */
       ['L', 'R'].forEach((l, i) => { qb.setFromAxisAngle(ASSEZ, i ? -0.07 : 0.07); qa.setFromAxisAngle(ASSEX, -post).multiply(qb); O['upperleg01.' + l].quaternion.copy(qa); O['foot.' + l].quaternion.setFromAxisAngle(ASSEX, 0.95); });
       /* torace: si espande con il respiro, si abbassa con le compressioni */
@@ -293,11 +313,20 @@ function crea(el, opzioni = {}) {
       qa.setFromAxisAngle(ASSEX, (st.fr > 26 ? 0.1 + resp * 0.08 : st.cosc === 'incosciente' ? 0.09 : 0.0)); O.jaw.quaternion.slerp(qa, k);
       M.occhi.color.copy(OCCHIO).lerp(st.cute, st.chiusi);
       if (C.aspetto) C.aspetto.userData.occhi.visible = st.chiusi < .65;
+      if (profilo && C.aspetto && st.cosc !== 'incosciente') {
+        const chiude = !statico && (tempo + ultimoPz.profilo*.24)%4.4 < .13;
+        const occhi = C.aspetto.userData.occhi;
+        occhi.visible=!chiude;
+        occhi.position.x=statico?0:.012*Math.sin(tempo*.9);
+        M.occhi.color.copy(chiude?st.cute:OCCHIO);
+        if(!statico)O.head.rotation.y+=Math.sin(tempo*.65)*.0008;
+      }
       contenitore.position.y = .66 + .015 * Math.min(1, post / .6) + salto * .04;
       contenitore.updateMatrixWorld(true);
       if (C.copertaForma !== C.variante || Math.abs(C.copertaPost - post) > .008) {
         coperta.userData.adatta(C.mesh, C.dati); C.copertaForma = C.variante; C.copertaPost = post;
       }
+      superficie?.sync();
       O.spine02.localToWorld(sterno.copy(C.sterno)); O['lowerarm01.L'].localToWorld(polsoSx.copy(C.avambraccio));
       socc.position.copy(sterno); socc.position.y -= comprime * 0.045; socc.rotation.x = post;
     }
@@ -315,7 +344,7 @@ function crea(el, opzioni = {}) {
   const cv = renderer.domElement, dita = new Map();
   const dist = () => { const p = Array.from(dita.values()); return p.length < 2 ? 0 : Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); };
   const zoom = v => { orbit.zoom = Math.max(.68, Math.min(1.3, v)); misura(); };
-  const ripristina = () => { orbit.th = .52; orbit.ph = .98; zoom(1); };
+  const ripristina = () => { dettaglio='';orbit.tx=0;orbit.ty=.82;orbit.tz=-.18;orbit.th = .52; orbit.ph = .98; zoom(1); };
   cv.addEventListener('pointerdown', e => {
     dita.set(e.pointerId, { x: e.clientX, y: e.clientY }); presa = { x: e.clientX, y: e.clientY }; mosso = true;
     if (dita.size === 2) { distanza = dist(); zoomInizio = orbit.zoom; }
@@ -339,9 +368,16 @@ function crea(el, opzioni = {}) {
   el.appendChild(controlli);
 
   statico = !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  cv.addEventListener('webglcontextlost', e=>{if(opzioni.visita&&vivo){e.preventDefault();api.suErrore?.();}});
   const api = {
     imposta, effetto, battito, aggiorna, misura, vitali: disegnaSchermo, suErrore: null,
-    distruggi() { vivo = false; Object.values(C.teste).forEach(ASPETTO.libera); Object.values(C.abiti).forEach(o => o.geometry.dispose()); scene.traverse(o => { if (o.geometry) o.geometry.dispose(); }); Object.values(M).forEach(m => m.dispose()); tex.dispose(); renderer.dispose(); if (cv.parentNode) cv.parentNode.removeChild(cv); if (controlli.parentNode) controlli.parentNode.removeChild(controlli); },
+    inquadra(id) {
+      if(!id || id==='letto')return ripristina();
+      dettaglio=id;
+      orbit.th=id==='monitor'?.45:.06; orbit.ph=id==='monitor'?1.32:Math.max(.32,st.post+.12);
+      orbit.zoom=id==='head'?.30:id==='spine02'?.42:.55;misura();
+    },
+    distruggi() { vivo = false; superficie?.release(); Object.values(C.teste).forEach(ASPETTO.libera); Object.values(C.abiti).forEach(o => o.geometry.dispose()); scene.traverse(o => { if (o.geometry) o.geometry.dispose(); }); Object.values(M).forEach(m => m.dispose()); tex.dispose(); renderer.dispose(); if(opzioni.visita)renderer.forceContextLoss?.(); if (cv.parentNode) cv.parentNode.removeChild(cv); if (controlli.parentNode) controlli.parentNode.removeChild(controlli); },
     get vivo() { return vivo; }, get pronto() { return C.pronto; }
   };
   misura(); imposta({}, null); disegnaSchermo({}); carica();

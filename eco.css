@@ -170,3 +170,8 @@
 .eco-map-key{display:flex;flex-wrap:wrap;gap:10px;font-size:12px}.eco-map-key span::before{content:"";display:inline-block;width:.8em;height:.8em;margin-inline-end:4px;background:#41baca;border-radius:2px}.eco-map-key span+span::before{background:#eeab50}
 .eco-save-feedback{font-size:13px;color:var(--ui-text)}.eco-save-feedback:empty{display:none}
 @media(max-width:820px){#v-eco .eco-strip{order:3;padding:6px}#v-eco .eco-toolbar .eco-view-label{flex-basis:100%}}
+#ecoQualita{display:block;color:var(--fg);font-size:14px;padding:8px 12px}
+#ecoQualita[hidden],.eco-bed :is(.eco-case-settings,#ecoDiagnostica,#ecoScatta,#ecoArchivio,#ecoValv,#ecoQTesto,#ecoVTesto,#ecoGradi,#ecoLezione),.eco-exam :is(.eco-mode,#ecoGuida,#ecoValuta,#ecoQualita,#ecoAngoloFlusso,.eco-lesson,#ecoEt,#ecoStrati,#ecoMateriali){display:none!important}
+.eco-fixed{max-width:min(1000px,94vw);max-height:88dvh;overflow:auto;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:16px}
+.eco-fixed::backdrop{background:#071822a8}.eco-fixed>div{display:flex;flex-wrap:wrap;gap:12px}
+.eco-fixed figure{flex:1;min-width:min(280px,100%);margin:0}.eco-fixed img,.eco-fixed textarea{width:100%}.eco-fixed summary,.eco-fixed button{min-height:44px}

@@ -175,7 +175,7 @@
       $('#ecoTD').setAttribute('aria-pressed',String(p.pausa && p.fase===0));
       $('#ecoTS').setAttribute('aria-pressed',String(p.pausa && p.fase===.34));
       exercise.textContent=p.rigurgito?'Confronta il riempimento normale in diastole':'Osserva il rigurgito mitralico in sistole';
-      acquire.disabled=p.caseMode || $('#ecoAcquisisci').disabled;view.disabled=p.caseMode;exercise.disabled=p.caseMode;
+      acquire.disabled=p.caseMode || $('#ecoAcquisisci').disabled;view.disabled=p.caseMode&&!panel.classList.contains('eco-bed');exercise.disabled=p.caseMode;
       color.hidden=!p.color;if(!p.color && edit.getAttribute('aria-pressed')==='true')edit.click();$('#ecoColor').setAttribute('aria-pressed',String(p.color));
       if(lesson>=0 && guided && lessonButton.disabled && steps[lesson][4](p,start,memory)){
         lessonButton.disabled=false;lessonButton.textContent=lesson===steps.length-1?'Concludi':'Manovra successiva';

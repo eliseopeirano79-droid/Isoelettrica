@@ -1,0 +1,234 @@
+(function(root){
+'use strict';
+const R=root.VisitaRitmo,P=root.VisitaPercorsi,E=root.VisitaECG,esc=root.ISO_APP.esc;
+const extraTypes={destre:['V3R','V4R'],posteriori:['V7','V8','V9'],alte:['V1 alta','V2 alta']};
+function create(ctx){
+ const {s,c,$,go,btn,log,fmt,notice,posture}=ctx;
+ const audio=R.audio(),t=s.tools,q=s.known;
+ s.listens??=[];s.measure??={};s.extensions??=[];s.labs??=[];
+ const echo=root.VisitaEco?.create(ctx);
+ const tabs=[['exam','Esame'],['listen','Ascolta'],['eco','Eco'],['plan','Decisioni']];
+ let lastV,prevDraw=0,replay,lung=0;
+ const time=()=>3000+s.ms-s.epoch;
+ const stats=()=>R.windowStats(ctx.stream,time(),s.state,Math.min(time(),10000));
+ const weights=()=>R.weights(c.id,s.tip||{x:490,y:280},s.post,t.breath,t.bell);
+ function silence(){audio.close();if(t.speaking)root.speechSynthesis?.cancel();}
+ function visible(on,page){silence();echo?.visible(on&&page==='eco');}
+ function say(line){
+  if(!t.speaking||!root.speechSynthesis||s.state.pz.cosc==='incosciente')return;
+  const voice=root.speechSynthesis.getVoices().find(v=>v.localService&&v.lang.startsWith('it'));
+  if(!voice)return notice('Voce italiana locale assente. Continua con i sottotitoli.');
+  const u=new SpeechSynthesisUtterance(line);u.voice=voice;u.rate=s.state.fr>22?.8:1;root.speechSynthesis.cancel();root.speechSynthesis.speak(u);
+ }
+ function tick(dt,at){
+  const k=R.read(ctx.stream,at,s.state);
+  if(k.qrs!=null&&k.qrs!==lastV){
+   lastV=k.qrs;
+   if(k.pulse)ctx.body?.battito();
+   if(ctx.page==='listen'&&audio.active&&s.tip)audio.play(R.sound(c.id,k,weights()),8000,k.elapsed/1000);
+  }
+  if(ctx.page==='listen'&&audio.active&&s.tip&&s.state.fr&&s.ms>=lung){
+   const data=new Float32Array(2000),breath=Math.sin(s.ms/60000*s.state.fr*2*Math.PI),a=weights().lung*(.013+.033*Math.max(0,breath));
+   const rand=root.ECG.rng(s.seed+Math.floor(s.ms));
+   for(let i=1;i<data.length;i++)data[i]=.63*data[i-1]+a*(rand()-.5)*Math.sin(Math.PI*i/data.length);
+   audio.play(data,8000);lung=s.ms+240;
+  }
+  if(t.monitor&&s.ms-prevDraw>90){
+   prevDraw=s.ms;const hr=stats().rate,cv=$('#vsMonitor');
+   if(cv){
+    const g=cv.getContext('2d');g.clearRect(0,0,800,154);g.strokeStyle='#89f7bd';g.lineWidth=2;g.beginPath();
+    const vec=[],out=[];
+    for(let i=0;i<800;i++){
+     const tm=at-(800-i)*4;ctx.stream.vec(tm,vec);ctx.stream.leads(tm,vec,out);g.lineTo(i,98-out[1]*46);
+    }
+    g.stroke();g.font='19px system-ui';g.fillStyle='#beffda';g.fillText('II    '+(hr??'—')+' /min   ·   monitor 3 elettrodi',10,24);
+   }
+   if(ctx.page==='letto')ctx.body?.vitali({fc:hr,spo2:t.ox&&s.state.pz.polso!==false?s.state.spo2:null});
+  }
+  for(const a of s.labs)if(!a.ready&&a.due<=s.ms){
+   a.ready=true;log(a.label,a.value,'referto');q[a.key]=a.value;notice('Disponibile · '+a.label);
+   if(ctx.page==='plan')plan();
+  }
+  echo?.tick(k);
+ }
+ function bed(){
+  return `<details><summary>Postura e voce</summary><div class="vs-row">${positions()}${btn('voice',t.speaking?'Disattiva voce':'Voce locale')}</div></details>`;
+ }
+ const positions=()=>[['supino','Supino'],['semi','Seduto'],['laterale','Fianco sinistro']].map(([key,l])=>btn('post-'+key,l,s.post===key?'chosen':'')).join('');
+ function result(key,label,value,quality='misurato'){
+  const old=s.measure[key];
+  const type=old?'controllo':'misura';
+  s.measure[key]={at:s.ms,label,value,quality,phase:s.phase};q[key]=value;
+  log(label,value+' · '+quality,type);
+ }
+ function exam(){
+  $('#vsStage').innerHTML=`<div class="vs-report"><div class="vs-tag">ESAME AL LETTO</div><h2>Osserva e misura</h2>
+  ${t.monitor?'<canvas width="800" height="154" id="vsMonitor" aria-label="Monitor continuo in derivazione II"></canvas>':''}
+  <div class="vs-row">${btn('measure-cosc','Valuta coscienza')}${btn('measure-resp','Osserva il respiro')}${btn('measure-skin','Esplora cute e collo')}${btn('measure-chest','Palpa il torace')}</div>
+  <h3>Circolo e ossigenazione</h3>
+  <div class="vs-row">${btn('measure-polso','Palpa il polso')}${btn('measure-ox','Saturimetro al dito')}${btn('measure-monitor',t.monitor?'Scollega monitor':'Collega monitor · 3 elettrodi')}</div>
+  <h3>Pressione arteriosa</h3><div class="vs-row">
+  ${btn('measure-circ','Misura circonferenza')}<select data-native aria-label="Bracciale" id="vsCuff"><option>22–26 cm</option><option>27–34 cm</option><option>35–44 cm</option></select>
+  <select data-native id="vsLevel" aria-label="Posizione del braccio"><option>Braccio all’altezza del cuore</option><option>Braccio non sostenuto</option></select>
+  ${btn('measure-pa','Applica e misura')}</div>
+  <div class="vs-row">${positions()}</div>${btn('listen','Ausculta →','hot')} ${btn('plan','Esami e decisioni')}</div>`;
+  $('#vsCuff').selectedIndex=t.cuff??1;$('#vsLevel').selectedIndex=t.level||0;
+  $('#vsCuff').onchange=e=>t.cuff=e.target.selectedIndex;$('#vsLevel').onchange=e=>t.level=e.target.selectedIndex;
+  $('aside').innerHTML=`<h2>Rilievi</h2>${Object.keys(s.measure).length?'':'<p>Nessun dato ancora raccolto.</p>'}
+   ${Object.values(s.measure).sort((a,b)=>b.at-a.at).map(m=>`<article><b>${m.label}</b><br>${esc(m.value)}<small>${fmt(m.at)} · ${m.phase!==s.phase?'stato precedente':m.quality}</small><hr></article>`).join('')}`;
+ }
+ function measure(key){
+  const v=s.state,st=stats(),pulse=v.pz.polso!==false&&st.pulse>0;
+  const size=[1,2,2,1,1,0,2,1][(s.index+s.variant*5)%8];
+  switch(key){
+   case 'cosc':result(key,'Coscienza',({incosciente:'Nessuna risposta',confuso:'Risponde con difficoltà',sofferente:'Vigile, sofferente'})[v.pz.cosc]||'Vigile');break;
+   case 'resp':result(key,'Respiro',v.fr?v.fr+' atti/min':'Non respira normalmente');break;
+   case 'skin':result(key,'Ispezione',(({pallido:'Pallore',cianosi:'Colorito cianotico'})[v.pz.cute]||'Colorito abituale')+(v.pz.sudore?' · sudorazione':'')+(['tamponamento','embolia'].includes(c.id)&&!s.phase?' · giugulari turgide':''),'osservato');break;
+   case 'chest':result(key,'Palpazione',c.id==='parete'?'Il dolore si riproduce alla pressione parasternale.':'Dolore locale non evocato.');break;
+   case 'polso':result(key,'Polso',!pulse?'Non apprezzabile':(st.irregular?'Irregolare':'Regolare')+(c.id==='tamponamento'&&!s.phase?' · più debole in inspirazione':'')+' · '+st.pulse+' pulsazioni su '+st.count+' cicli in '+(Math.min(10,time()/1000)).toFixed(1)+' s');break;
+   case 'ox':t.ox=true;result(key,'Saturazione periferica',pulse&&v.spo2!=null?v.spo2+' %':'Nessuna onda pulsatile',pulse?'saturimetro':'non attendibile');break;
+   case 'monitor':t.monitor=!t.monitor;posture();result(key,'Monitor',t.monitor?(st.rate?st.rate+' /min':'Frequenza non disponibile'):'Scollegato','ritmo elettrico');break;
+   case 'circ':result(key,'Circonferenza del braccio',[25,31,38][size]+' cm','dato simulato');break;
+   case 'pa':{
+    const good=(t.cuff??1)===size&&!t.level;
+    result(key,'Pressione arteriosa',!good?'Ricontrolla taglia e posizione':!pulse?'Non rilevabile':v.pa+' mmHg',good?'bracciale':'non attendibile');break;
+   }
+  }
+  exam();
+ }
+ function listen(){
+  t.listen=true;
+  $('#vsStage').innerHTML='<svg tabindex="0" role="application" aria-label="Appoggia il fonendoscopio sul torace" class="vs-map" viewBox="0 0 1000 680"></svg>';
+  root.VisitaMappa.mount($('.vs-map'),s,()=>{t.point={...s.tip};signal();},'listen');
+  $('aside').innerHTML=`<h2>Fonendoscopio</h2><p>Scorri sul torace, al collo e verso l’ascella. Ascolta diversi cicli.</p>
+   <div class="vs-row">${btn('audio',audio.active?'Spegni audio':'Attiva audio','hot')}${btn('bell',t.bell?'Campana':'Diaframma')}</div>
+   <div class="vs-row">${positions()}${btn('breath-inspira','Inspira',t.breath==='inspira'?'chosen':'')}${btn('breath-espira','Espira',t.breath==='espira'?'chosen':'')}</div>
+   <output id="vsIntensity"></output>${btn('take','Conserva sede')}${btn('eco','Ecografo →')}
+   <h3>Sedi raccolte</h3>${s.listens.map((p,i)=>btn('hear-'+i,'Sede '+(i+1)+' · '+fmt(p.at))).join('')}`;signal();
+ }
+ function signal(){
+  if(!s.tip)return;
+  const w=weights(),k=R.read(ctx.stream,time(),s.state);
+  const a=k.pump?(w.tone<.15?'Toni lontani':'Toni percepibili')+(w.murmur>.24?(c.id==='sa'?' · soffio in crescendo e decrescendo':' · soffio per tutta la sistole'):''):'Nessun tono efficace simulato';
+  $('#vsIntensity').textContent=a+(w.lung>.4&&s.state.fr?' · respiro udibile':'');
+ }
+ function plan(){
+  $('#vsStage').innerHTML=`<div class="vs-report"><h2>Esami e decisioni</h2><div class="vs-row">${btn('order-consult','Chiedi consulto')}${btn('order-old','Cerca un ECG precedente')}${btn('order-k','Potassio sierico')}${btn('skip','Prossimo risultato')}</div>
+  ${s.labs.map(a=>`<p><b>${a.label}</b> · ${fmt(a.at)} → ${fmt(a.due)}<br>${a.ready?esc(a.value):'In attesa'}</p>`).join('')}
+  <h3>Priorità</h3><div class="vs-row">${[['urgent','Immediata'],['early','Valutazione precoce'],['scheduled','Programmata']].map(([k,l])=>btn('priority-'+k,l,s.priority===k?'chosen':'')).join('')}</div>
+  <label>Ipotesi e incertezze<textarea id="vsHyp" rows="2"></textarea></label>
+  <label>Strategia da discutere con l’équipe<select id="vsChoice" data-native>${Object.entries(P.choices).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></label>
+  <label><input id="vsCheck" type="checkbox"> Ho controllato allergie, rischi, compatibilità e dati mancanti. Nessuna prescrizione in questa modalità.</label>
+  ${btn('decide','Registra la decisione','hot')} ${btn('exam','Rivaluta')} ${btn('review','Consegna')}</div>`;
+  $('#vsChoice').value=s.choice||'osserva';$('#vsHyp').value=s.notes[2]||'';$('#vsHyp').oninput=e=>s.notes[2]=e.target.value;
+  $('aside').innerHTML='<h3>Ultime azioni</h3>'+s.log.filter(e=>e.type!=='tecnica').slice(-6).reverse().map(e=>`<p>${fmt(e.at)} · ${esc(e.action)}<br>${esc(String(e.result))}</p>`).join('');
+ }
+ function order(key){
+  const v={iperkaliemia:s.phase>1?'5,9':'7,4',ipokaliemia:!s.phase?'2,3':null}[c.id];
+  const [label,delay,value]={
+   k:['Potassio',120000,v?v+' mmol/L · riferimento del laboratorio 3,5–5,3 mmol/L':'Campione non disponibile in questo scenario.'],
+   old:['Archivio',15000,s.records[0]?.who==='Collega'?'Vedi foglio A in consegna.':'Nessun ECG precedente in archivio.'],
+   consult:['Consulto',60000,'Équipe disponibile. Comunica stabilità, ipotesi e limiti.']
+  }[key];
+  if(s.labs.some(l=>l.key===key&&!l.ready))return notice('Già in attesa.');
+  s.labs.push({key,at:s.ms,due:s.ms+delay,value,label,ready:false});log('Richiesta · '+label,'In attesa');plan();
+ }
+ function decide(){
+  const choice=$('#vsChoice').value;
+  if(s.paused||s.pending)return notice('Completa l’acquisizione e riprendi il tempo prima di cambiare stato clinico.');
+  if(!$('#vsCheck').checked&&!['compressioni','osserva','specialista'].includes(choice))return notice('Prima verifica rischi e dati mancanti.');
+  if(choice==='compressioni'){s.help=true;log('Allerta équipe');}
+  s.choice=choice;log('Decisione · '+P.choices[choice],s.notes[2]||'','ipotesi');
+  const next=P.next(c,s,choice),lab=['membrana','elettroliti'].includes(choice);
+  if(lab&&!q.k?.includes('mmol/L'))return notice('Dati di laboratorio insufficienti per simulare questa scelta.');
+  if(next){
+   s.phase++;s.state=structuredClone(c.states[next]);s.epoch=s.ms;
+   if(c.id==='iperkaliemia'&&next==='spostato')s.state.ecg[1].k=5.9;
+   s.opening=s.state.pz.cosc==='incosciente'?'La persona non risponde.':s.state.txt;
+   s.pose=null;
+   ctx.bootStream();ctx.stream.ensure(3000);posture();lastV=null;
+   log('Dopo l’intervento dell’équipe',s.state.txt,'decorso');
+   if(ctx.eco){ctx.eco.remove();ctx.eco=null;}
+  }else log('Rivalutazione richiesta','Nessun cambiamento fisiologico documentato per questa scelta.');
+  plan();ctx.save();
+ }
+ function extra(){return `<details><summary>Acquisizioni aggiuntive</summary>${Object.keys(extraTypes).map(k=>btn('extra-'+k,k)).join('')}</details>`;}
+ function extension(){
+  const a=s.extra;
+  $('#vsStage').innerHTML='<svg class="vs-map" viewBox="0 0 1000 680" tabindex="0" aria-label="Sedi aggiuntive"></svg>';
+  root.VisitaMappa.mount($('.vs-map'),s,()=>{},'extra');
+  $('aside').innerHTML=`<h3>${a.names.join(' · ')}</h3><p>Applica i contatti in ordine. Puoi trascinarli.</p>${btn('extend','Acquisisci aggiuntive','hot')} ${btn('ecg','Standard')}`;
+ }
+ function extend(){
+  const a=structuredClone(s.extra);
+  if(a.pads.length!==a.names.length)return notice('Contatti mancanti.');
+  a.at=s.ms;a.label=a.names.join(' · ');a.series=[];
+  if(a.kind==='destre'||a.kind==='alte'){
+   if(s.ms-s.epoch<10000)return notice('Servono 10 secondi nello stato corrente.');
+   const end=time(),begin=end-10000;
+   a.at=s.ms-10000;
+   const seg=E.freeze(ctx.stream,begin),pairs=a.kind==='destre'?[6,7]:[4,5];
+   const out=[],vec=[];
+   const expected=a.kind==='destre'?[[410,357],[370,389]]:[[450,261],[530,261]];
+   a.series=pairs.map((k,i)=>{
+    const p=a.pads[i];
+    if(Math.hypot(p.x-expected[i][0],p.y-expected[i][1])>32)return null;
+    if(a.kind==='alte')return seg.leads[k+2].map(x=>(k===4?.55*x-.06:.60*x-.05));
+    const mirror=E.source(root.ISO_APP,s.state.ecg,s.seed+s.phase);
+    mirror.cfg.precDestre=true;mirror.ensure(end);
+    return seg.leads[k+2].map((x,j)=>{const u=begin+j*2;mirror.vec(u,vec);mirror.leads(u,vec,out);return out[k+2];});
+   });
+  }
+  s.extensions.push(a);log('Aggiuntive',a.label,'tecnica-extra');
+  $('#vsStage').innerHTML=`<div class="vs-report"><h2>${a.label}</h2><p>${a.kind==='posteriori'?'V7–V9 non disponibili nel generatore. Conservate le sedi sul dorso. Nessun segnale sostitutivo.':'Ricostruzione illustrativa sugli ultimi 10 secondi · nessuna conferma diagnostica specifica.'}</p>
+   ${a.series.map((sig,i)=>`<h3>${a.names[i]}</h3>${sig?`<svg id="vsAux${i}" viewBox="0 0 1000 100"><path stroke="currentColor" fill="none" d="${Array.from(sig, (v,j)=>(j?'L':'M')+j/5+' '+(50-27*v).toFixed(2)).join('')}"/></svg>`:'Sede fuori modello'}`).join('')}${btn('ecg','Ritorna al montaggio')}</div>`;
+ }
+ function action(cmd,i){
+  if(tabs.some(([id])=>id===cmd))return go(cmd);
+  switch(cmd){
+   case 'voice':t.speaking=!t.speaking;go('letto');if(t.speaking)say(s.opening);break;
+   case 'post':s.post=i;posture();log('Postura',i);go(ctx.page);break;
+   case 'measure':measure(i);break;
+   case 'audio':if(audio.active)silence();else if(!audio.enable())notice('Audio non disponibile. Usa il riscontro testuale.');listen();break;
+   case 'bell':t.bell=!t.bell;listen();break;
+   case 'breath':if(s.state.pz.cosc==='incosciente')return notice('Non esegue il comando.');t.breath=i;log('Manovra',i);listen();break;
+   case 'take':if(!s.tip)return notice('Appoggia prima il fonendoscopio.');s.listens.push({point:{...s.tip},post:s.post,at:s.ms,phase:s.phase,breath:t.breath,bell:t.bell,weights:weights(),beat:R.read(ctx.stream,time(),s.state)});log('Auscultazione',$('#vsIntensity').textContent,'misura');listen();break;
+   case 'hear':{const a=s.listens[i];s.tip={...a.point};listen();if(audio.enable())audio.play(R.sound(c.id,a.beat,a.weights),8000);break;}
+   case 'priority':s.priority=i;log('Priorità',({urgent:'Immediata',early:'Precoce',scheduled:'Programmata'})[i]);plan();break;
+   case 'order':order(i);break;
+   case 'skip':{
+    if(s.mode===2||s.pending||s.paused)return notice('Salto non disponibile in prova pratica, in pausa o durante un esame.');
+    const next=s.labs.filter(a=>!a.ready).sort((a,b)=>a.due-b.due)[0];
+    if(next){s.ms=next.due;ctx.stream.ensure(time());tick(0,time());}else notice('Nessun evento in attesa.');break;
+   }
+   case 'decide':decide();break;
+   case 'extra':s.extra={kind:i,names:extraTypes[i],pads:[]};go('extra');break;
+   case 'extend':extend();break;
+   case 'beat':{
+    go('beat');const r=s.records[i];replay=R.review(ctx,r,s.clips.find(a=>a.phase===r.phase&&a.frames.length));break;
+   }
+   case 'slow':if(audio.enable()&&replay)audio.play(replay(),8000,0,.5);break;
+   case 'backreport':ctx.finish();break;
+   case 'one':{
+    const r=s.records[i],w=+$('#vsChange'+i).value;
+    const pads=structuredClone(r.pads);
+    const fixed=w<10?E.correction(r.pads,w):pads;
+    if(!fixed)return notice('Manca un adesivo in quella sede.');
+    if(w===10){const p=fixed.find(p=>p.wire===4);if(!p)return notice('V1 assente.');p.x=450;p.y=325;}
+    go('fogli');ctx.papers([r,{...r,...E.acquire(r.seg,fixed,r.art),who:'Ricostruzione · '+(w===10?'sede V1':'collegamento '+E.sites[w]),label:'R'}]);break;
+   }
+   default:echo?.action(cmd,i);
+  }
+ }
+ function report(){
+  const z=P.evaluate(s,c);
+  return `<h3>Valutazione formativa</h3>${z.corrected?'<p>Correzione manuale riuscita dopo la richiesta neutra. L’errore iniziale non viene conteggiato di nuovo.</p>':''}
+  <p>${esc(z.focus||'Ragionamento clinico')} · il testo libero richiede discussione con il docente.</p>
+  ${z.result.map(([k,v])=>`<div class="vs-score"><b>${k}</b> · ${typeof v==='string'?v:v?'Evidenza raccolta':'Da rivedere'}</div>`).join('')}
+  ${z.improve.map(([k,v,msg])=>`<p>${msg}</p>`).join('')}${echo?.report()||''}`;
+ }
+ function open(k){({exam,listen,plan,extra:extension,eco:()=>echo?.open()})[k]?.();}
+ return {tabs,open,action,tick,bed,report,visible,extra,say,silence,dispose(){silence();echo?.dispose();}};
+}
+root.VisitaClinica={create};
+})(window);

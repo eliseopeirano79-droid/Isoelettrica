@@ -43,7 +43,7 @@ function sheets(host,records,download){
  const cfg={speed:25,gain:10,zoom:1,marks:[],long:1};
  const all=records.slice(),last=records.length-1;
  let a=Math.max(0,last-1),b=last,pair=last>0,over=false;
- const sel=(key,values,v)=>`<select aria-label="${key}" data-field="${key}">${values.map(([k,t])=>`<option value="${k}" ${v===k?'selected':''}>${t}</option>`).join('')}</select>`;
+ const sel=(key,values,v)=>`<select data-native aria-label="${key}" data-field="${key}">${values.map(([k,t])=>`<option value="${k}" ${v===k?'selected':''}>${t}</option>`).join('')}</select>`;
  function display(){
   const opts=all.map((t,i)=>[i,t.label]);
   host.innerHTML=`<div class="vs-row vs-tools">${sel('Primo foglio',opts,a)}
