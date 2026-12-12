@@ -2222,7 +2222,7 @@ function avvia() {
   let bedside=null,externalPhase=null;
   function pose48(){
     if(!G || !P || !posa)return null;
-    return {base:acquisitionPose(),color:colore,settings:{...colorSettings},pause:pausa,
+    return {body:root.EcoPratica.toBody(G.Tr,P.o),base:acquisitionPose(),color:colore,settings:{...colorSettings},pause:pausa,
       line:mmAng,doppler,pw,tdi,gate,nyquist,plane:{o:[...P.o],n:[...P.n],u:[...P.u],d:[...P.d]},
       reference:{o:[...bersP.o],n:norm(cross(bersP.d,bersP.u)),u:[...bersP.u],d:[...bersP.d]}};
   }
@@ -2305,6 +2305,13 @@ function avvia() {
     revision++;return true;
   }
   const pratica={pose:pose48,frame:frame48,resume:resume48,open:open48,pair:pair48,
+    contact(p){
+      if(!P||!G||!posa)return false;
+      const t=G.Tr,skin=root.EcoPratica.toAtlas(t,p);
+      if(skin[1]>t.giugulo||skin[1]<t.basso||Math.abs(p.x-490)>268)return false;
+      posa=scivola(t,posa,skin);mosso=true;aggiorna();sporcoP=false;
+      inquadra();disegna();revision++;return true;
+    },
     step(df){fermaFase((fase+1+df/60)%1);revision++;},
     clock(f,rate){externalPhase=f;if(rate)fc=rate;},
     play(){pausa=false;$('#ecoPausa').textContent='Pausa';},

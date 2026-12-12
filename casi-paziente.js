@@ -68,6 +68,7 @@ function crea(el, opzioni = {}) {
   /* ---------- ambiente ---------- */
   const piano = new T.Mesh(new T.PlaneGeometry(8, 8), new T.ShadowMaterial({ opacity: .23 }));
   piano.rotation.x = -Math.PI / 2; piano.receiveShadow = true; scene.add(piano);
+  if(opzioni.visita)root.VisitaCorpo.room(T,scene,opzioni.room);
   const anelli = [];
   for (let i = 0; i < 3; i++) {
     const a = new T.Mesh(new T.RingGeometry(0.98, 1, 96), new T.MeshBasicMaterial({ color: 0x7cf5c0, transparent: true, opacity: 0, side: T.DoubleSide }));
@@ -109,7 +110,7 @@ function crea(el, opzioni = {}) {
     return aggancio('spine02', p, g);
   });
   const piastre = [[-0.95, 4.2, 0.11, 0.13], [1.75, 2.9, 0.1, 0.14]].map(p => { const g = aggancio('spine02', p, scatola(p[2], 0.008, p[3], M.piastra)); g.visible = false; return g; });
-  const gocce = [[-0.42, 8.0], [0.3, 8.1], [0.55, 7.85], [-0.15, 8.2], [0.05, 7.95], [-0.6, 7.8]].map(p => { const g = aggancio('head', p, sfera(0.006, M.sudore, 8, 6)); g.visible = false; return g; });
+  const gocce = [[-0.42, 8.0], [0.3, 8.1], [0.55, 7.85], [-0.15, 8.2], [0.05, 7.95], [-0.6, 7.8]].map(p => { const g = aggancio('head', p, sfera(opzioni.visita?.0017:.006, M.sudore, 8, 6)); g.visible = false; return g; });
   const mascheraMesh = new T.Mesh(new T.SphereGeometry(0.062, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), M.vetro); mascheraMesh.scale.set(0.95, 0.75, 1.2);
   const maschera = aggancio('head', [0, 6.95], mascheraMesh); maschera.visible = false;
   const socc = new T.Group(); socc.visible = false; scene.add(socc);
@@ -137,7 +138,8 @@ function crea(el, opzioni = {}) {
     C.dati = H;
     if (opzioni.visita && root.VisitaCorpo) {
       profilo = root.VisitaCorpo.vary(H, ultimoPz.profilo || 0);
-      M.camice.color.setHex(profilo.gown);
+      M.camice.color.setHex(profilo.gown).convertSRGBToLinear();
+      M.iride.color.setHex([0x4c5344,0x674832,0x49332b,0x567c8c][ultimoPz.profilo%4]).convertSRGBToLinear();
     }
     const geo = C.geo = new T.BufferGeometry(), n = H.n;
     geo.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3));
@@ -260,8 +262,8 @@ function crea(el, opzioni = {}) {
     st.cuteT.setHex(PELLE[pz.cute] || PELLE.norm);
     if (profilo) {
       const tinta = st.cuteT.clone();
-      st.cuteT.setHex(profilo.skin).lerp(tinta,pz.cute === 'cianosi' ? .48 : pz.cute==='pallido' ? .34 : 0);
-      if (C.aspetto) C.aspetto.traverse(o=>{ if(o.material?.userData.privato) o.material.color.setHex(profilo.hair); });
+      st.cuteT.setHex(profilo.skin).convertSRGBToLinear().lerp(tinta.convertSRGBToLinear(),pz.cute === 'cianosi' ? .36 : pz.cute==='pallido' ? .23 : 0);
+      if (C.aspetto) C.aspetto.traverse(o=>{ if(o.material?.userData.privato) o.material.color.setHex(profilo.hair).convertSRGBToLinear(); });
     }
     st.chiusiT = st.cosc === 'incosciente' ? 1 : 0; st.capoT = st.cosc === 'incosciente' ? 0.3 : st.cosc === 'confuso' ? 0.12 : 0;
     st.sudore = !!pz.sudore; st.piastre = !!pz.piastre; st.o2 = !!pz.o2;
@@ -280,7 +282,7 @@ function crea(el, opzioni = {}) {
     else if (nome === 'ev') { flebo.t = 0; flebo.bolo.visible = true; }
     else if (nome === 'vagale') { fx.vagale = 0; }
   }
-  function battito() { if (!st.polso || statico) return; const a = anelli.reduce((p, c) => (c.t > p.t ? c : p), anelli[0]); a.t = 0; }
+  function battito() { if (opzioni.visita || !st.polso || statico) return; const a = anelli.reduce((p, c) => (c.t > p.t ? c : p), anelli[0]); a.t = 0; }
 
   function aggiorna(dt) {
     const k = Math.min(1, dt / 1000 * 3.2); tempo += dt / 1000;
@@ -319,7 +321,11 @@ function crea(el, opzioni = {}) {
         occhi.visible=!chiude;
         occhi.position.x=statico?0:.012*Math.sin(tempo*.9);
         M.occhi.color.copy(chiude?st.cute:OCCHIO);
-        if(!statico)O.head.rotation.y+=Math.sin(tempo*.65)*.0008;
+        if(!statico){
+          const mira=Math.max(-.18,Math.min(.18,orbit.th*.15));
+          O.head.rotation.y=lerp(O.head.rotation.y,mira+.018*Math.sin(tempo*.65),Math.min(1,dt/430));
+          if(opzioni.stato().parlaFino>opzioni.stato().ms)O.jaw.rotation.x+=.085*(.5+.5*Math.sin(tempo*22));
+        }
       }
       contenitore.position.y = .66 + .015 * Math.min(1, post / .6) + salto * .04;
       contenitore.updateMatrixWorld(true);
@@ -345,7 +351,16 @@ function crea(el, opzioni = {}) {
   const dist = () => { const p = Array.from(dita.values()); return p.length < 2 ? 0 : Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); };
   const zoom = v => { orbit.zoom = Math.max(.68, Math.min(1.3, v)); misura(); };
   const ripristina = () => { dettaglio='';orbit.tx=0;orbit.ty=.82;orbit.tz=-.18;orbit.th = .52; orbit.ph = .98; zoom(1); };
+  let partenza;
+  if(opzioni.visita)cv.addEventListener('pointerup',e=>{
+    if(partenza&&dita.size===1&&Math.hypot(e.clientX-partenza.x,e.clientY-partenza.y)<7&&opzioni.tocco?.()){
+      const point=superficie?.pick(cam,cv,e);
+      if(point)opzioni.applica(point);
+    }
+    partenza=null;
+  });
   cv.addEventListener('pointerdown', e => {
+    partenza=dita.size?null:{x:e.clientX,y:e.clientY};
     dita.set(e.pointerId, { x: e.clientX, y: e.clientY }); presa = { x: e.clientX, y: e.clientY }; mosso = true;
     if (dita.size === 2) { distanza = dist(); zoomInizio = orbit.zoom; }
     try { cv.setPointerCapture(e.pointerId); } catch (_) {}

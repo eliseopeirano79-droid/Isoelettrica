@@ -8,13 +8,13 @@ function create(ctx){
   if(!ctx.eco)return;
   ctx.eco.hidden=!on&&ctx.page!=='eco';
   if(!on&&api){
-   s.pose=api.pose();if(recording)stop();
+   s.pose=api.pose();s.probe=s.pose?.body;if(recording)stop();
   }
   api?.visible(on);
  }
  function dispose(){clearInterval(waitId);api?.visible(false);api=null;}
  function open(){
-  $('#vsStage').innerHTML=`<div class="vs-row vs-echo-tools">${btn('letto','‹ Letto')}${btn('clip','Registra clip','hot')}${btn('frame','Salva taglio')}${btn('archive','Archivio · '+s.clips.length)}<output id="vsClipState"></output></div>`;
+  $('#vsStage').innerHTML=`<div class="vs-row vs-echo-tools">${btn('letto','‹ Letto')}${btn('probe','Appoggio')}${btn('clip','Registra clip','hot')}${btn('frame','Salva taglio')}${btn('archive','Archivio · '+s.clips.length)}<output id="vsClipState"></output></div>`;
   if(ctx.eco){ctx.eco.hidden=false;api?.visible(live);return;}
   const frame=document.createElement('iframe');ctx.eco=frame;
   frame.title='Ecografo al letto';frame.className='vs-echo';
@@ -47,7 +47,7 @@ function create(ctx){
  }
  function tick(k){
   if(!api||!live)return;
-  if(!k.pump){api.clock(0,null);if($('#vsClipState'))$('#vsClipState').textContent='Meccanica non simulata in questo stato. Immagine di riferimento.';return;}
+  if(!k.pump){api.clock(0,null);if(recording)stop();if($('#vsClipState'))$('#vsClipState').textContent='Meccanica non simulata in questo stato. Immagine di riferimento.';return;}
   api.clock(k.phase,k.rr>0?Math.round(60000/k.rr):null);
   if(!recording)return;
   if(k.qrs!=null&&k.qrs!==recording.last){
@@ -89,7 +89,24 @@ function create(ctx){
   $('aside').innerHTML='<h3>Confronto</h3><label>Quale parametro è cambiato?<textarea id="vsDoppler" rows="5"></textarea></label>'+btn('plan','Decisioni');
   $('#vsDoppler').value=s.notes.doppler||'';$('#vsDoppler').oninput=e=>s.notes.doppler=e.target.value;
  }
+ function contact(){
+  if(!api)return notice('Attendi il caricamento.');
+  s.probe=api.pose()?.body;go('probe');
+  $('#vsStage').innerHTML='<svg class="vs-map" tabindex="0" role="application" aria-label="Appoggio della sonda sul torace" viewBox="0 0 1000 680"></svg>';
+  const svg=$('.vs-map');
+  $('aside').innerHTML='<h3>Appoggio sul torace</h3><p>Tocca la cute oppure usa le frecce e Invio. Il piano segue la curvatura. La rotazione resta regolabile dall’ecografo. Il cuore interno è quello dell’atlante.</p>'+btn('eco','Riprendi Eco','hot')+' '+btn('letto','Torna al letto')+'<output id="vsCoupling"></output>';
+  const state={...s,tip:s.probe,ribs:true};
+  root.VisitaMappa.mount(svg,state,()=>{
+   const p=state.tip;
+   if(!api.contact(p)){$('#vsCoupling').textContent='Contatto fuori dalla superficie esplorabile.';return;}
+   s.probe=p;s.pose=api.pose();
+   $('#vsCoupling').textContent='Appoggio trasferito.';
+   const f=api.frame();
+   if(f)$('#vsCoupling').innerHTML+='<img style="width:100%" alt="Settore nel punto indicato" src="'+f.image+'">';
+  },'probe');
+ }
  function action(cmd,i){
+  if(cmd==='probe')contact();
   if(cmd==='archive'){go('archive');archive();}
   if(cmd==='clip')start();
   if(cmd==='frame'){
@@ -109,8 +126,16 @@ function create(ctx){
    }advance();
   }
  }
+ function planes(a){
+  const n=a.pose.plane.n,r=a.pose.reference.n;
+  const deg=Math.acos(Math.min(1,Math.abs(n.reduce((sum,v,i)=>sum+v*r[i],0))))*180/Math.PI;
+  const offset=a.pose.plane.o.map((v,i)=>v-a.pose.reference.o[i]);
+  const signed=offset.reduce((sum,v,i)=>sum+v*r[i],0);
+  const marker=100+Math.max(-72,Math.min(72,signed*70));
+  return '<svg viewBox="0 0 200 92" style="max-width:320px;display:block" role="img" aria-label="Confronto angolare dei piani"><path d="M100 6V85" stroke="#279e85" stroke-width="4"/><path d="M'+marker+' 6V85" stroke="#e99646" stroke-width="3" transform="rotate('+deg+' '+marker+' 45)"/></svg><small>Verde · riferimento. Arancio · acquisito. Angolo fra i piani '+deg.toFixed(1)+'°. Scostamento schematizzato, senza scala anatomica.</small>';
+ }
  function report(){
-  return (s.clips.length?'<h3>Qualità dei tagli</h3>':'')+s.clips.map((a,i)=>`<p>${i+1} · ${a.quality.msg} ${a.quality.ok?'':a.quality.hint}</p>`).join('')+
+  return (s.clips.length?'<h3>Qualità dei tagli</h3>':'')+s.clips.map((a,i)=>`<p>${i+1} · ${a.quality.msg} ${a.quality.ok?'':a.quality.hint}</p>${planes(a)}`).join('')+
   (['tamponamento','stabile'].includes(c.id)?'<p>La falda è illustrata con uno spessore assegnato. Collasso diastolico, variazioni respiratorie del flusso e pressioni pericardiche non sono simulati.</p>':'');
  }
  return {open,visible,tick,dispose,action,report};

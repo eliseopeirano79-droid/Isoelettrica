@@ -14,7 +14,7 @@ centres=[(94,208),(906,208),(94,525),(906,525),(450,325),(530,325),(570,357),(61
 def snap(name):
     p.wait_for_timeout(450 if not gl else 1700)
     p.screenshot(path=out/(name+'.png'))
-def do(cmd): p.locator('#vs [data-do="'+cmd+'"]').first.click()
+def do(cmd): p.locator('#vs [data-do="'+cmd+'"]:visible').first.click()
 def goto(i,variant=0,resume=False):
     p.locator('#vsVariant').select_option(index=variant)
     do(('resume-' if resume else 'start-')+str(i))
@@ -69,7 +69,11 @@ def mitral():
     do('clip')
     p.locator('#vsClipState').get_by_text('Salvataggio',exact=False).wait_for(timeout=45000)
     do('archive');snap('11-clip')
-    do('restore-1');do('letto');do('fogli')
+    do('restore-1')
+    do('probe');tap(584,361)
+    p.locator('#vsCoupling img').wait_for()
+    snap('11b-appoggio')
+    do('eco');do('letto');do('fogli')
     assert p.locator('#vsSheets canvas').count()==1
     do('review')
     p.locator('[data-note="2"]').fill('Insufficienza mitralica da confermare, area del getto non sufficiente')
@@ -86,6 +90,45 @@ def mitral():
     assert '115/70' in p.locator('#vs aside').inner_text()
     print('Transizione e rivalutazione OK')
 
+def spatial():
+    goto(0)
+    do('consent');do('ready');do('ecg');do('spatial')
+    canvas=p.locator('#vsPatient canvas').first
+    p.wait_for_timeout(2100)
+    r=canvas.bounding_box()
+    p.mouse.click(r['x']+r['width']*.50,r['y']+r['height']*.43)
+    p.locator('[data-do=wire-clear]').get_by_text('1/10',exact=False).wait_for()
+    snap('17-3d')
+    do('spatial')
+    assert p.locator('.vs-map circle').count()>=2
+    snap('18-punto')
+    do('list')
+    for i in [1,2,3,4,5,7,14]:
+        goto(i)
+        do('cam-head')
+        snap('volto-'+str(i))
+        do('list')
+    print('Tocco 3D, ritorno mappa e identità OK')
+def duty():
+    p.locator('#vsMode').select_option(index=2)
+    p.locator('summary').filter(has_text='Turno di guardia').last.click()
+    do('turn')
+    do('call-4');p.locator('#vs aside summary').first.click();do('q-7')
+    do('plan');do('priority-urgent');do('order-consult');do('list')
+    assert '1 in attesa' in p.locator('.vs-study').inner_text()
+    do('call-0');do('q-0');do('list');do('call-4');do('plan')
+    assert 'Consulto' in p.locator('#vsStage').inner_text()
+    do('review')
+    for i,v in enumerate(['Sincope','Testimone presente','Origine da definire','Monitoraggio']):
+        p.locator('[data-note="'+str(i)+'"]').fill(v)
+    do('finish');do('list')
+    assert 'Consegna' in p.locator('.vs-study').inner_text()
+    p.locator('.vs-study summary').filter(has_text='Due pazienti').click()
+    do('reveal');assert not p.locator('#vsClues').is_visible()
+    p.locator('#vsDifference').fill('Durata, esordio e riproducibilità alla palpazione')
+    do('reveal');assert p.locator('#vsClues').is_visible()
+    snap('19-turno')
+    print('Turno e confronto OK')
 def offline():
     p.wait_for_function("!!navigator.serviceWorker.controller",timeout=60000)
     print('cache',p.evaluate('caches.keys()'))
@@ -115,6 +158,8 @@ def run():
     if '--offline' in sys.argv:return offline()
     p.locator('#nav [data-v=casi]').click()
     p.locator('#apriVisita').click()
+    if '--spatial' in sys.argv:return spatial()
+    if '--turno' in sys.argv:return duty()
     if '--valvola' in sys.argv:return mitral()
     goto(0)
     snap('01-letto')
@@ -187,7 +232,7 @@ with sync_playwright() as pw:
     p=browser.new_page(viewport={'width':1366,'height':980})
     errors=[]
     p.on('pageerror',lambda e: (errors.append(str(e)),print('ERRORE',e,e.stack[:550])))
-    p.set_default_timeout(12000)
+    p.set_default_timeout(40000 if gl else 12000)
     try:
         run()
         assert not errors,errors

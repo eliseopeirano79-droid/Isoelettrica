@@ -9,13 +9,35 @@ const palettes=[
  [0xc7835e,0x9b9795,0x427970,.93,.95],[0x75422d,0x261d1e,0x546787,.95,1.08],
  [0xac694a,0x655b52,0x51677e,1.13,1.03],[0xba7651,0x573f34,0x458481,1.02,1.09]
 ];
+function room(T,scene,kind){
+ const floor=0x516268,wall=kind==='urgenza'?0x66767c:kind==='visita'?0x68908b:0x75889e;
+ const box=(x,y,z,w,h,d,color)=>{
+  const mat=new T.MeshStandardMaterial({color,roughness:.92});mat.color.convertSRGBToLinear();
+  const o=new T.Mesh(new T.BoxGeometry(w,h,d),mat);
+  o.position.set(x,y,z);o.receiveShadow=true;scene.add(o);return o;
+ };
+ box(0,-.013,0,9,.022,9,floor);
+ box(0,1.3,-2.36,8,2.6,.04,wall);
+ box(0,.12,-2.32,8,.14,.05,0x354956);
+ box(0,1.26,-2.31,3.8,.21,.08,0xb9cacc);
+ box(0,1.42,-2.3,3.7,.04,.12,0xecebcf);
+ for(let i=0;i<5;i++)box(-.77+i*.26,1.27,-2.25,.1,.1,.033,0x415562);
+ const x=kind==='urgenza'?-1.03:1.04;
+ box(x,.49,-1.34,.57,.88,.5,kind==='urgenza'?0x904637:0x627885);
+ box(x,.96,-1.34,.6,.05,.54,0xc0caca);
+ for(let i=0;i<4;i++)box(x,.82-i*.2,-1.077,.32,.022,.04,0xc8d3d4);
+ box(x,1.05,-1.34,.25,.13,.16,0xc4e4dd);
+ box(x,1.12,-1.34,.19,.04,.09,0xdbe5ec);
+ if(kind==='reparto')for(let i=0;i<15;i++)box(-1.48+.034*Math.cos(i),1.3,-1.63+i*.18,.08,2.4,.19,0x667a8b);
+}
 function vary(H,n){
  const [skin,hair,gown,w,z]=palettes[n%8];
  const g=(v,m,r)=>Math.exp(-((v-m)**2)/(r*r));
  for(const v of Object.values(H.varianti)){
   function warp(x,y,d){
    const face=g(y,6.6,.41),nose=g(y,7.02,.16)*g(x,0,.135);
-   return [x*(1+(w-1)*(g(y,4,2.1)+face*.72)),y,d*(1+(z-1)*g(y,2.4,1.95))+(d>1?nose*.06*(n%3-1):0)];
+   const jaw=g(y,6.42,.25)*(n%4-1.5)*.045,shoulder=g(y,5.17,.54)*((n+1)%3-1)*.059;
+   return [x*(1+jaw+shoulder+(w-1)*(g(y,4,2.1)+face*.72)),y,d*(1+(z-1)*g(y,2.4,1.95))+(d>1?nose*.06*(n%3-1):0)];
   }
   for(const name of ['pos','giunti']){
    const p=v[name];for(let j=0;j<p.length;j+=3)p.set(warp(p[j],p[j+1],p[j+2]),j);
@@ -48,6 +70,29 @@ function anchor(T,mesh,H,k,p){
   return {pos,normal};
  }};
 }
+// Inversione della mappa toracica. L'intersezione avviene sulla mesh
+// deformata corrente. Ritroviamo il punto di riposo con le stesse coordinate
+// baricentriche, per mantenere la valutazione indipendente dalla telecamera.
+function local(x,y,z){return {x:Math.round(490+536*Math.atan2(x,z)/Math.PI),y:Math.round(325+(3.8-y)/.007)};}
+function pick(T,C,cam,canvas,e){
+ const coord=canvas.getBoundingClientRect(),ray=new T.Raycaster();
+ ray.setFromCamera(new T.Vector2((e.clientX-coord.left)/coord.width*2-1,1-(e.clientY-coord.top)/coord.height*2),cam);
+ const geo=C.mesh.geometry,src=geo.attributes.position;
+ const deformed=new T.BufferGeometry(),pts=new T.BufferAttribute(new Float32Array(src.count*3),3),v=new T.Vector3();
+ for(let j=0;j<src.count;j++)C.mesh.boneTransform(j,v).applyMatrix4(C.mesh.matrixWorld).toArray(pts.array,3*j);
+ deformed.setAttribute('position',pts);deformed.setIndex(geo.index);
+ const surface=new T.Mesh(deformed,new T.MeshBasicMaterial({side:T.DoubleSide}));
+ const hit=ray.intersectObject(surface,false)[0];surface.material.dispose();deformed.dispose();
+ if(!hit)return;
+ const ids=['a','b','c'].map(k=>hit.face[k]);
+ const tri=ids.map(j=>new T.Vector3().fromBufferAttribute(pts,j));
+ const b=T.Triangle.getBarycoord(hit.point,...tri,new T.Vector3());
+ const point=new T.Vector3();
+ ids.forEach((j,i)=>point.addScaledVector(v.fromBufferAttribute(src,j),b.getComponent(i)));
+ const p=local(...point.toArray());
+ if(p.x<193||p.x>791||p.y<65||p.y>458||Math.abs(point.x)>1.95)return;
+ return {...p,pen:e.pointerType==='pen'};
+}
 function attach(T,C,scene,view){
  const group=new T.Group();scene.add(group);
  const white=new T.MeshStandardMaterial({color:0xf8f8ed});
@@ -63,20 +108,27 @@ function attach(T,C,scene,view){
  C.camice.material.needsUpdate=true;
  let stamp='';
  function reset(){
-  for(const item of objects){item.top.material.dispose();group.remove(item.obj);}
+  for(const item of objects){item.top.material.dispose();item.obj.children[2]?.material.dispose();group.remove(item.obj);}
   objects.length=0;
  }
  function sync(){
-  const cfg=view(),next=JSON.stringify([cfg.pads,cfg.aha,cfg.ready,cfg.tip,cfg.tools?.listen]);
+  const cfg=view(),next=JSON.stringify([cfg.pads,cfg.aha,cfg.ready,cfg.tip,cfg.tools?.listen,cfg.probe]);
   if(stamp!==next){
    stamp=next;reset();ports.forEach(pt=>pt.setScalar(50));
    const pads=cfg.ready?[...cfg.pads]:[];
-   if(cfg.tip&&cfg.tools?.listen)pads.push({...cfg.tip,scope:true});
+   if(cfg.ready&&cfg.probe&&cfg.probe.y<510)pads.push({...cfg.probe,probe:true});
+   else if(cfg.ready&&cfg.tip&&cfg.tools?.listen)pads.push({...cfg.tip,scope:true});
    for(const p of pads){
     const a=anchor(T,C.mesh,C.dati,C.variante,p);if(!a)continue;
     if(p.x>180&&p.x<820)ports[objects.length]?.fromArray(a.point);
     const obj=new T.Group(),disk=new T.Mesh(base,white),top=new T.Mesh(cap,new T.MeshStandardMaterial({color:p.scope?'#344c63':root.VisitaECG.colors[+!!cfg.aha][p.wire]||'#aaa'}));
-    obj.add(disk,top);top.position.y=.003;if(p.scope)obj.scale.setScalar(1.6);group.add(obj);objects.push({obj,a,top,p});
+    obj.add(disk,top);top.position.y=.003;
+    if(p.probe){
+     disk.scale.set(.84,25,.75);disk.position.y=.04;
+     top.scale.set(1.5,1.3,1.3);top.position.y=.004;top.material.color.setHex(0x1d3c4e);
+     const mark=new T.Mesh(cap,new T.MeshBasicMaterial({color:0x00b8dc}));
+     mark.scale.set(.44,1,.5);mark.position.set(.012,.017,0);obj.add(mark);
+    }if(p.scope)obj.scale.setScalar(1.6);group.add(obj);objects.push({obj,a,top,p});
    }
   }
   for(const {obj,a,p} of objects){
@@ -85,7 +137,8 @@ function attach(T,C,scene,view){
    obj.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),normal);
   }
  }
- return {sync,release(){reset();scene.remove(group);white.dispose();base.dispose();cap.dispose();}};
+ return {sync,pick:(cam,cv,e)=>pick(T,C,cam,cv,e),release(){reset();scene.remove(group);white.dispose();base.dispose();cap.dispose();}};
 }
-root.VisitaCorpo={vary,anchor,attach,palettes};
+const api={room,vary,anchor,attach,palettes,local};
+if(typeof module!=='undefined')module.exports=api;else root.VisitaCorpo=api;
 })(globalThis);

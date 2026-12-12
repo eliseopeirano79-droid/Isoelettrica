@@ -19,6 +19,15 @@ const targets={
  'sub-vci':['VCI','Segui la cava fino alla giunzione con l’atrio destro.'],
  supra:['Arco','Segui la curvatura longitudinale fra aorta ascendente e discendente.']
 };
+// Mappa sviluppata del manichino ↔ ellisse di Z-Anatomy. I parametri
+// verticali corrispondono a giugulo (70) e xifoide (425) sullo schema.
+function toAtlas(t,p){
+ const a=(p.x-490)*Math.PI/536;
+ return [t.x0+t.a*Math.sin(a),t.giugulo-(p.y-70)*(t.giugulo-t.xifoide)/355,t.zc+t.b*Math.cos(a)];
+}
+function toBody(t,o){
+ return {x:490+Math.atan2((o[0]-t.x0)/t.a,(o[2]-t.zc)/t.b)*536/Math.PI,y:70+355*(t.giugulo-o[1])/(t.giugulo-t.xifoide)};
+}
 function quality({id,labels,apex,annulus,signal,angle=0}){
  const [needed,hint]=targets[id]||['','Rivedi la sezione.'];
  const missing=needed.split(' ').filter(k=>!labels.includes(k));
@@ -77,6 +86,6 @@ function instrument(panel,api){
  });
  return {q,lesson};
 }
-const api={targets,quality,continuous,instrument};
+const api={targets,quality,continuous,instrument,toAtlas,toBody};
 if(typeof module!=='undefined')module.exports=api;else root.EcoPratica=api;
 })(globalThis);

@@ -1,0 +1,11 @@
+{
+  "base": "inversione-elettrodi",
+  "seme": 481,
+  "unita": {"pressione":"mmHg","saturazione":"%","respiro":"atti/min","ecg":"mV","tempo":"ms"},
+  "inizio": "controllo",
+  "prove": [
+    {"id":"controllo","cavi":["RA","LA","RL","LL","V1","V2","V3","V4","V5","V6"],"dopo":"scambio"},
+    {"id":"scambio","cavi":["LA","RA","RL","LL","V1","V2","V3","V4","V5","V6"],"dopo":"ripristino"},
+    {"id":"ripristino","cavi":["RA","LA","RL","LL","V1","V2","V3","V4","V5","V6"],"dopo":null}
+  ]
+}

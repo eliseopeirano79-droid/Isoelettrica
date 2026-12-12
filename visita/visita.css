@@ -97,3 +97,11 @@
 .vs-echo-tools button{flex:none}
 .vs-echo-tools output{font-size:13px}
 .vs [data-cine]{width:100%}
+.vs-study{margin:8px 0 18px}.vs-study details{border-bottom:1px solid var(--line);padding:4px 0}
+.vs-study summary{min-height:44px;line-height:2.8}
+.vs-call{padding:10px 0}.vs-tutor output{display:block;white-space:pre-wrap;margin:10px 0}
+@media(max-width:620px){
+ .vs header>.vs-row{overflow:auto;flex-wrap:nowrap}
+ .vs header>.vs-row>*{flex:none}
+ .vs header strong{max-width:38vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}

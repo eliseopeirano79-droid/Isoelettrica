@@ -395,6 +395,7 @@ function avvia() {
       if (on) { if (!C && !(amb && amb.attivo())) { run.hidden = true; home.hidden = false; elenco(); } ultimo = 0; if (!raf) raf = root.requestAnimationFrame(ciclo); root.requestAnimationFrame(misura); }
     },
     tema() { if (mon && attiva) mon.layout(); },
+    contestoTutor(){return root.ISO_VISITA?.open()?root.ISO_VISITA.context():{sezione:scheda};},
     apri, apriReale, turno, frequenza
   };
 }

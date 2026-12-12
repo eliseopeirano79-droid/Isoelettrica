@@ -148,7 +148,7 @@ function create(ctx){
    s.pose=null;
    ctx.bootStream();ctx.stream.ensure(3000);posture();lastV=null;
    log('Dopo l’intervento dell’équipe',s.state.txt,'decorso');
-   if(ctx.eco){ctx.eco.remove();ctx.eco=null;}
+   if(ctx.eco){echo.dispose();ctx.eco.remove();ctx.eco=null;}
   }else log('Rivalutazione richiesta','Nessun cambiamento fisiologico documentato per questa scelta.');
   plan();ctx.save();
  }

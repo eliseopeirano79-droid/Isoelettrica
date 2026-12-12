@@ -56,6 +56,7 @@ function mount(svg,s,change,mode='ecg'){
     <circle r="18" fill="${fill}"/><text y="6" text-anchor="middle" fill="${['#141926','#171e2b','#111725','#438fd9','#a77552'].includes(fill)?'white':'#10202d'}" font-size="${extra?14:17}" font-weight="700">${extra?s.extra.names[i]:w==null?i+1:labels[w]}</text></g>`;
   });
   if(!extra&&!isECG&&s.tip)marks=`<g transform="translate(${s.tip.x},${s.tip.y})"><circle r="25" fill="#243f52" stroke="white" stroke-width="3"/><circle r="16" fill="#91bacb"/><path d="M0 0 Q20 126 80 255" stroke="#163142" fill="none" stroke-width="8"/></g>`;
+  if(mode==='probe'&&s.tip)marks='<g transform="translate('+s.tip.x+','+s.tip.y+') rotate(-20)"><rect x="-18" y="-62" width="36" height="67" rx="12" fill="#e1edee" stroke="#18415b" stroke-width="4"/><rect x="-16" y="-7" width="32" height="10" rx="3" fill="#374c62"/><circle cx="-10" cy="-19" r="5" fill="#16a8dc"/></g>';
   svg.innerHTML=anatomy(s,back)+marks+`<circle id="vsCursor" r="13" cx="${s.cursor?.x??490}" cy="${s.cursor?.y??280}" fill="none" stroke="white" stroke-width="2" opacity="${s.cursor?1:0}"/>`;
  }
  let drag=null;
@@ -101,7 +102,7 @@ function mount(svg,s,change,mode='ecg'){
   }else if(e.key==='Enter'){const q=near(c);apply({...c},q?.d<24?q.i:null);}
  };
  paint();
- return {paint,drop(e,w){
+ return {paint,place(p){const q=near(p);apply(p,q?.d<31?q.i:null);},drop(e,w){
   const q=near(point(e));if(q?.d<38){s.wire=w;apply(point(e),q.i);}
  }};
 }

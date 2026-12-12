@@ -2,7 +2,7 @@
    mai nella cache di rete, mai nelle chiavi dei progressi 46/47. */
 (function(root){
 'use strict';
-const E=root.VisitaECG,H=root.VisitaStorie,A=root.ISO_APP,esc=A.esc;
+const F=root.VisitaFormazione,E=root.VisitaECG,H=root.VisitaStorie,A=root.ISO_APP,esc=A.esc;
 const catalog=H.build(root.ISO_CASI_DATI,root.ISO_AMBULATORIO);
 root.VisitaPercorsi.extraCases(catalog);
 const $=q=>document.querySelector('#vs '+q), fmt=ms=>new Date(ms).toISOString().slice(11,19);
@@ -32,7 +32,7 @@ function log(action,result='',type='azione'){
 }
 function notice(text){const n=$('.vs-notice');if(n)n.textContent=text;}
 function save(explicit=false){
- const v=s;if(!v)return;
+ const v=s;if(!v)return;F.note(v);
  return archive(v.key,v).then(()=>{if(explicit&&v===s)notice('Visita salvata sul dispositivo, inclusi i fogli.');}).catch(()=>{if(v===s)notice('Salvataggio locale non disponibile. Esporta la visita in JSON.');});
 }
 function launch(home){
@@ -46,7 +46,7 @@ function list(){
  <h2>Visita interattiva</h2><p>Incontra la persona, raccogli la storia e scegli gli strumenti. I fogli restano disponibili per il confronto.</p>
  <div class="vs-row"><label>Percorso <select data-native id="vsMode"><option>Apprendimento</option><option>Autonomo</option><option>Prova pratica OSCE</option></select></label>
  <label>Variante <select data-native id="vsVariant"><option>Prima visita</option><option>ECG dal collega</option><option>Secondo profilo</option></select></label></div>
- <label><input id="vsLite" type="checkbox"> Scena leggera senza ombre</label><div class="vs-cards">${catalog.map((p,i)=>`<article ${i>=8?'class="vs-other"':''}><span>${String(i+1).padStart(2,'0')}　/　${p.person.sesso==='F'?'Donna':'Uomo'}, ${p.person.eta} anni</span>
+ <label><input id="vsLite" type="checkbox"> Scena leggera senza ombre</label>${F.ui(catalog,btn,esc,fmt)}<div class="vs-cards">${catalog.map((p,i)=>`<article ${i>=8?'class="vs-other"':''}><span>${String(i+1).padStart(2,'0')}　/　${p.person.sesso==='F'?'Donna':'Uomo'}, ${p.person.eta} anni</span>
  <h3>${esc(p.title)}</h3><div class="vs-row">${btn('start-'+i,'Entra →',i===0?'hot':'')}<span id="vsResume${i}"></span></div></article>`).join('')}</div>
  <p class="vs-notice" role="status">Casi sintetici per esercitazione. Le stazioni oltre le prime otto hanno approfondimento variabile. Nessuna validazione clinica indipendente.</p>
  ${btn('clear','Gestisci i salvataggi')}</div>`;
@@ -64,15 +64,16 @@ function list(){
  $('#vsVariant').onchange=$('#vsMode').onchange=update;update();
 }
 const key=(p,v,m)=>[p.id,v,m].join('/');
-async function start(i,resume){
- const v=$('#vsVariant').selectedIndex,m=$('#vsMode').selectedIndex,k=key(catalog[i],v,m);
+async function start(i,resume,options={}){
+ const v=options.v??$('#vsVariant').selectedIndex,m=options.m??$('#vsMode').selectedIndex;
+ const k=(options.group?options.group+'/':'')+key(catalog[i],v,m);
  const token=++request;
  let saved;
  try{saved=await archive(k);}catch{}
  if(token!==request||!host)return;
  if(!resume&&saved&&!confirm('Iniziare da capo e sostituire questa visita salvata?')){list();return;}
  const light=$('#vsLite').checked;c=catalog[i];mode=m;
- s=(resume&&saved)||{key:k,index:i,variant:v,mode:m,seed:481+i*19+v,phase:0,ms:0,epoch:0,state:structuredClone(c.initial),pads:[],art:{},log:[],records:[],clips:[],labs:[],known:{},notes:{},tools:{},sel:-1,wire:null,paused:false};
+ s=(resume&&saved)||{key:k,shift:options.shift,goal:options.goal,index:i,variant:v,mode:m,seed:481+i*19+v,phase:0,ms:0,epoch:0,state:structuredClone(c.initial),pads:[],art:{},log:[],records:[],clips:[],labs:[],known:{},notes:{},tools:{},sel:-1,wire:null,paused:false};
  s.opening=s.state.pz?.cosc==='incosciente'?'La persona non risponde.':c.opening;
  aux=root.VisitaClinica?.create(ctx);
  if(!saved||!resume){
@@ -91,11 +92,11 @@ async function start(i,resume){
  const p=$('#vsPatient');
  s.skin='#'+root.VisitaCorpo.palettes[(s.index+s.variant*5)%8][0].toString(16);
  try{localStorage.setItem('vs-light',light?'1':'0');}catch{}
- body=root.ISO_PAZIENTE?.crea(p,{visita:true,stato:()=>s,leggera:!!light});
+ body=root.ISO_PAZIENTE?.crea(p,{visita:true,room:[0,6,7,8,9].includes(i)?'visita':s.state.pz.polso===false||[1,2,5].includes(i)?'urgenza':'reparto',stato:()=>s,leggera:!!light,tocco:()=>page==='ecg'&&s.spatial&&!!map,applica:p=>map?.place(p)});
  function fallback(){
   if(!s||!p.isConnected)return;
-  body?.distruggi();body=null;
-  p.innerHTML=`<svg viewBox="0 0 1000 680" aria-label="Paziente, schema in due dimensioni">${root.VisitaMappa.anatomy(s)}</svg>`;
+  body?.distruggi();body=null;s.spatial=false;if(page==='ecg')go('ecg');
+  p.innerHTML=`<svg viewBox="0 0 1000 680" aria-label="Paziente, schema in due dimensioni">${root.VisitaMappa.anatomy(s).replaceAll(/vs(Skin|Body|Glow|Cloth)/g,'vsBed$1')}</svg>`;
  }
  if(body){body.suErrore=fallback;posture();}else fallback();
  go(s.pending?'ecg':v===1&&!resume?'fogli':'letto');
@@ -130,12 +131,12 @@ function tick(t){
     log('ECG '+r.label,'Acquisizione conclusa','ecg');go('fogli');save();
    }else if($('#vsWait'))$('#vsWait').textContent='Acquisizione in corso · '+Math.ceil(rem/1000)+' s';
   }
-  if(page==='letto'&&!$('#vsPatient').hidden)body?.aggiorna(dt);
+  if(!$('#vsPatient').hidden)body?.aggiorna(dt);
  }
  if($('#vsTime'))$('#vsTime').textContent=fmt(s.ms);
 }
 function dispose(){
- cancelAnimationFrame(tickId);aux?.dispose();aux=null;body?.distruggi();body=null;
+ root.VisitaTutor.cancel();cancelAnimationFrame(tickId);aux?.dispose();aux=null;body?.distruggi();body=null;
  if(eco)eco.remove();eco=null;map=null;stream=null;
 }
 function visibility(on){
@@ -152,7 +153,7 @@ function tools(){
 function go(next){
  if(!s)return;
  if(next==='fogli'&&!s.records.length){notice('Nessun foglio acquisito.');return;}
- page=next;map=null;tools();notice('');host.classList.remove('collapse');
+ root.VisitaTutor.cancel();page=next;map=null;tools();notice('');host.classList.remove('collapse');
  const bed=next==='letto',stage=$('#vsStage');
  $('#vsPatient').hidden=!bed;stage.hidden=bed;stage.replaceChildren();
  $('aside').innerHTML='';host.dataset.page=page;
@@ -168,19 +169,19 @@ function go(next){
 }
 function talk(){
  const answers=s.log.filter(e=>e.type==='storia').slice(-2);
- $('aside').innerHTML=`<div class="vs-tag">${esc(c.title)}</div><h2>${esc(c.name)}</h2><blockquote>${esc(s.opening)}</blockquote>
+ $('aside').innerHTML=`<div class="vs-tag">${esc(c.title)}</div><h2>${esc(c.name)}</h2><blockquote>${esc(s.opening)}</blockquote>${s.goal?'<p>Stazione breve · '+(s.goal==='v1'?'Acquisisci un ECG con attenzione ai reperi parasternali.':'Acquisisci un taglio apicale per la volumetria.')+' Poi apri la consegna.</p>':''}
  ${answers.map(e=>`<p><b>${esc(e.action)}</b><br>${esc(e.result)}</p>`).join('')}
  ${body?'<div class="vs-row">'+btn('cam-letto','Letto')+btn('cam-head','Volto')+btn('cam-spine02','Torace')+btn('cam-wrist.L','Arti')+(s.tools.monitor?btn('cam-monitor','Monitor'):'')+'</div>':''}
  <form id="vsAsk"><input aria-label="Domanda al paziente" placeholder="Da quando? Farmaci?" maxlength="160">${btn('ask','Chiedi')}</form>
  <div class="vs-row">${H.topics.slice(0,3).map(([q],i)=>btn('q-'+i,q)).join('')}</div>
  <details><summary>Farmaci, precedenti e testimoni</summary><div class="vs-row">${H.topics.slice(3).map(([q],i)=>btn('q-'+(i+3),q)).join('')}</div></details>
  <hr><h3>Preparazione</h3><div class="vs-row">${btn('consent',s.consent?'Manovra spiegata':'Spiega e chiedi consenso')}${btn('ready',s.ready?'Ricopri il torace':'Sposta il camice e prepara la cute')}${btn('ecg','Elettrocardiografo →','hot')}</div>
- ${s.mode===0?'<p>Usa i reperi toracici e i lati della persona. Una volta registrato, puoi misurare ogni foglio.</p>':''}${aux?.bed()||''}`;
+ ${s.mode===0?'<p>Usa i reperi toracici e i lati della persona. Una volta registrato, puoi misurare ogni foglio.</p>':''}${aux?.bed()||''}${s.mode===0&&s.state.pz.cosc!=='incosciente'?root.VisitaTutor.ui(false):''}`;
  $('#vsAsk').onsubmit=e=>{e.preventDefault();ask($('#vsAsk input').value);};
 }
 function ask(q){
  const [action,result,key]=H.answer(c,s,q);
- if(key)s.known[key]=result;log(action,result,'storia');talk();aux?.say(result);
+ if(key)s.known[key]=result;if(key&&key!=='witness')s.parlaFino=s.ms+Math.min(6600,55*result.length);log(action,result,'storia');talk();aux?.say(result);
 }
 function ecg(){
  const stage=$('#vsStage');
@@ -190,7 +191,13 @@ function ecg(){
   if(moving)return;log('Montaggio',s.pads.map(p=>[p.x,p.y,p.wire,p.contact]),'tecnica');controls();
  });
  else {root.VisitaMappa.mount($('.vs-map'),s,()=>{});$('.vs-map').inert=true;}
- if(map)zoom();
+ if(map){
+  zoom();
+  if(body&&s.spatial){
+   stage.hidden=true;$('#vsPatient').hidden=false;
+   requestAnimationFrame(()=>{body?.inquadra('spine02');body?.aggiorna(0);});
+  }
+ }
  controls();
 }
 function zoom(){
@@ -202,7 +209,7 @@ function controls(){
  const pad=s.pads[s.sel],labels=s.aha?E.sites:E.iec;
  if(s.pending){$('aside').innerHTML='<h2 id="vsWait">Acquisizione in corso</h2><p>10 secondi · 12 derivazioni simultanee</p>'+btn('letto','Al letto');return;}
  const old=$('aside').scrollTop;
- $('aside').innerHTML=`<div class="vs-row"><b>ECG a riposo</b>${btn('standard',s.aha?'AHA':'IEC')}</div>
+ $('aside').innerHTML=`<div class="vs-row"><b>ECG a riposo</b>${btn('standard',s.aha?'AHA':'IEC')}${body&&map?btn('spatial',s.spatial?'Mappa e arti':'Sul torace 3D'):''}</div>${body&&s.spatial&&map?'<p>Un tocco applica o seleziona. Trascina per ruotare. Per gli arti torna alla mappa.</p>':''}
  <p>${s.wire==null?'Tocca la cute per applicare un adesivo. Trascinalo per spostarlo.':'Tocca un adesivo per collegare '+labels[s.wire]+'. Se occupato, i due cavi si scambiano.'}</p>
  <div class="vs-row">${btn('wire-clear','Adesivi · '+s.pads.length+'/10',s.wire==null?'chosen':'')}${btn('ribs',s.ribs?'Nascondi reperi':'Palpa i reperi')}${btn('zoom',['Ingrandisci torace','Arti destri','Arti sinistri','Tutta la mappa'][s.zoom||0])}</div>
  <div class="vs-wires">${labels.map((n,i)=>`<button data-wire="${i}" aria-pressed="${s.wire===i}" class="${s.wire===i?'chosen':''}"><i style="background:${E.colors[+!!s.aha][i]}"></i>${n}<small>${s.pads.some(p=>p.wire===i)?'●':'○'}</small></button>`).join('')}</div>
@@ -219,7 +226,7 @@ function controls(){
    el.setPointerCapture(e.pointerId);
    el.onpointerup=ev=>{
     const rect=el.getBoundingClientRect();
-    if(ev.clientX<rect.left-6||ev.clientY<rect.top-6)map?.drop(ev,w);
+    if(!s.spatial&&(ev.clientX<rect.left-6||ev.clientY<rect.top-6))map?.drop(ev,w);
    };
   };
   el.onclick=()=>{if(!el.isConnected)return;s.wire=s.wire===w?null:w;s.sel=-1;s.move=false;map?.paint();controls();};
@@ -256,15 +263,16 @@ function finish(){
  <details><summary>2 · Verifica i singoli collegamenti</summary>${r.map.map((p,j)=>`<p>${E.sites[j]} · ${E.refs[j]} → ${E.sites[p.i]||'—'} (${p.type})</p>`).join('')}</details>
  <select data-native aria-label="Cambia un solo elemento" id="vsChange${i}">${E.sites.concat('Sede V1').map((site,n)=>`<option value="${n}">${site}</option>`).join('')}</select>
  ${btn('one-'+i,'Cambia una cosa sola')} ${btn('rebuild-'+i,'Ricostruisci sullo stesso segmento')} ${btn('beat-'+i,'Rivedi il battito')}</details>`).join('')}
- ${aux?.report()||''}${btn('list','Torna alle visite')}</div>`;
+ ${aux?.report()||''}${root.VisitaTutor.ui(true)}${btn('list','Torna alle visite')}</div>`;
  $('aside').innerHTML='<h3>Cronologia</h3>'+timeline();
 }
 function click(e){
  const b=e.target.closest('[data-do]');if(!b)return;
  const [cmd,i]=b.dataset.do.split('-');
+ if(!s&&F.action(cmd,i,{$,list,notice,start}))return;
  if(cmd==='start'||cmd==='resume')return start(+i,cmd==='resume');
  if(cmd==='home'){request++;host.remove();host=null;document.querySelector('#casiHome').hidden=false;return;}
- if(cmd==='clear'){if(confirm('Eliminare solo visite interattive e progressi della visita?'))db().then(d=>{const t=d.transaction('sessioni','readwrite');t.objectStore('sessioni').clear();t.oncomplete=list;});return;}
+ if(cmd==='clear'){if(confirm('Eliminare solo visite interattive e progressi della visita?'))db().then(d=>{const t=d.transaction('sessioni','readwrite');t.objectStore('sessioni').clear();t.oncomplete=()=>{F.clear();list();};});return;}
  if(!s)return;
  const pad=s.pads[s.sel];
  switch(cmd){
@@ -273,6 +281,7 @@ function click(e){
   case 'panel':host.classList.toggle('collapse');body?.misura();break;
   case 'pause':s.paused=!s.paused;prev=0;tools();visibility(active);notice(s.paused?'Tempo clinico in pausa.':'Tempo clinico attivo.');break;
   case 'save':save(true);break;
+  case 'tutor':root.VisitaTutor.run(ctx);break;
   case 'json':{
    const exportData=s.done?s:{time:s.ms,log:s.log,pads:s.pads,records:s.records.map(({at,pads,art,leads,who})=>({at,pads,art,leads,who})),clips:s.clips.map(({pose,at})=>({at,plane:pose.plane,settings:pose.settings}))};
    download(new Blob([JSON.stringify(exportData,(k,v)=>ArrayBuffer.isView(v)?Array.from(v):v)],{type:'application/json'}),'Visita.json');break;
@@ -284,8 +293,9 @@ function click(e){
   case 'ready':if(!s.consent&&s.state.pz.cosc!=='incosciente')return notice('Spiega la manovra e chiedi il consenso.');s.ready=!s.ready;posture();log(s.ready?'Cute preparata, telo in posizione':'Torace ricoperto');talk();break;
   case 'letto':case 'ecg':case 'review':case 'fogli':go(cmd);break;
   case 'wire':s.wire=null;controls();map?.paint();break;
-  case 'zoom':if(map){s.zoom=((s.zoom||0)+1)%4;zoom();controls();}break;
-  case 'ribs':s.ribs=!s.ribs;log('Palpazione dei reperi');controls();map?.paint();break;
+  case 'spatial':s.spatial=!s.spatial;go('ecg');break;
+  case 'zoom':if(map){if(s.spatial){s.spatial=false;go('ecg');}s.zoom=((s.zoom||0)+1)%4;zoom();controls();}break;
+  case 'ribs':if(s.spatial){s.spatial=false;go('ecg');}s.ribs=!s.ribs;log('Palpazione dei reperi');controls();map?.paint();break;
   case 'standard':s.aha=!s.aha;controls();map?.paint();break;
   case 'move':s.move=!s.move;s.wire=null;controls();break;
   case 'unplug':pad.wire=null;log('Cavo scollegato');controls();map?.paint();break;
@@ -308,5 +318,5 @@ const ctx={get body(){return body;},get s(){return s;},get c(){return c;},get st
 document.addEventListener('visibilitychange',()=>{prev=0;if(!s)return;if(document.hidden){save();aux?.silence();}aux?.visible(active&&!document.hidden&&!s.paused,page);});
 root.addEventListener('pagehide',()=>save());
 root.addEventListener('resize',()=>body?.misura());
-root.ISO_VISITA={launch,visibility,open:()=>!!host};
+root.ISO_VISITA={launch,visibility,open:()=>!!host,context:()=>root.VisitaTutor.context(c,s,page==='fine')};
 })(window);
