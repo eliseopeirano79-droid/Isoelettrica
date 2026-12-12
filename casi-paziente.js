@@ -18,7 +18,12 @@ function crea(el, opzioni = {}) {
   renderer.setClearColor(0x000000, 0);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = opzioni.visita ? .79 : 1.12;
-  if (opzioni.visita) { renderer.setPixelRatio(Math.min(opzioni.leggera?.78:1.25,root.devicePixelRatio || 1)); renderer.shadowMap.enabled = !opzioni.leggera; }
+  const budget=opzioni.visita?root.VisitaPersona.budget(opzioni.leggera,root.devicePixelRatio||1):null;
+  let lastShadow=-1,side=0;
+  if (budget) {
+    renderer.setPixelRatio(budget.ratio);renderer.shadowMap.enabled=!opzioni.leggera;
+    renderer.shadowMap.type=T.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
+  }
   el.appendChild(renderer.domElement);
   renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
   renderer.domElement.setAttribute('aria-hidden', 'true');
@@ -38,7 +43,7 @@ function crea(el, opzioni = {}) {
   }
   scene.add(new T.HemisphereLight(0xe5edff, 0x586476, 0.68));
   const key = new T.DirectionalLight(0xfff2e5, 0.95); key.position.set(2.2, 4, 2.4); scene.add(key);
-  key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = key.shadow.camera.bottom = -2.3;
+  key.castShadow = true; key.shadow.mapSize.set(opzioni.visita?512:1024,opzioni.visita?512:1024); key.shadow.camera.left = key.shadow.camera.bottom = -2.3;
   key.shadow.camera.right = key.shadow.camera.top = 2.3; key.shadow.camera.near = .1; key.shadow.camera.far = 12; key.shadow.bias = -.0003; key.shadow.normalBias = .006; key.shadow.radius = 3;
   const rim = new T.DirectionalLight(0xc5ddff, 0.4); rim.position.set(-3, 2, -2.5); scene.add(rim);
   const lampo = new T.PointLight(0xbfe6ff, 0, 6); lampo.position.set(0, 1.6, -0.3); scene.add(lampo);
@@ -82,7 +87,7 @@ function crea(el, opzioni = {}) {
   const coperta = ASPETTO.biancheria(M); scene.add(coperta);
   const sup = new T.Group(); sup.position.set(0, 0.59, 0.0); scene.add(sup);
   const schienale = scatola(0.92, 0.12, 1.05, M.lenzuolo); schienale.position.set(0, -0.06, -0.52); sup.add(schienale);
-  const cuscino = ASPETTO.guanciale(M); cuscino.position.set(0, 0.028, -0.79); sup.add(cuscino);
+  const cuscino = ASPETTO.guanciale(M);if(opzioni.visita)cuscino.scale.set(1.23,1.14,1.16); cuscino.position.set(0, 0.028, -0.79); sup.add(cuscino);
   /* Sponde basse e ruote: il paziente rimane visibile e la scena legge come un letto. */
   [-1, 1].forEach(lato => {
     const rail = new T.Group(); rail.name = 'Sponda del letto';
@@ -167,6 +172,7 @@ function crea(el, opzioni = {}) {
     C.variante = k;
     const v = C.dati.varianti[k], pos = C.geo.attributes.position, H = C.dati;
     pos.array.set(v.pos); pos.needsUpdate = true; ASPETTO.veste(H, k, C.geo);
+    if(opzioni.visita)root.VisitaPersona.skin(H,k,C.geo,ultimoPz.profilo||0);
     const G = i => V(v.giunti[i * 3], v.giunti[i * 3 + 1], v.giunti[i * 3 + 2]);
     C.lista.forEach((b, i) => { b.quaternion.set(0, 0, 0, 1); b.scale.set(1, 1, 1); const g = H.genitori[i]; b.position.copy(G(i)); if (g >= 0) b.position.sub(G(g)); });
     if (C.mesh.parent) C.mesh.parent.remove(C.mesh);
@@ -257,7 +263,7 @@ function crea(el, opzioni = {}) {
       asta.visible = gancio.visible = sacca.visible = false;
       paloM.visible = cassa.visible = !!pz.monitor;
     }
-    st.postT = pz.post === 'supino' ? 0.03 : 0.6;
+    st.postT = pz.post === 'supino' ? 0.03 : opzioni.visita&&pz.post==='laterale'?.15:opzioni.visita&&pz.post==='seduto'?.92:.6;
     st.fr = pz.fr == null ? st.fr : pz.fr; st.polso = pz.polso !== false; st.rcp = !!pz.rcp; st.cosc = pz.cosc || 'vigile'; st.mano = !!pz.mano && st.cosc !== 'incosciente';
     st.cuteT.setHex(PELLE[pz.cute] || PELLE.norm);
     if (profilo) {
@@ -269,6 +275,7 @@ function crea(el, opzioni = {}) {
     st.sudore = !!pz.sudore; st.piastre = !!pz.piastre; st.o2 = !!pz.o2;
     gocce.forEach(g => { g.visible = st.sudore&&!opzioni.visita; }); M.pelle.roughness = st.sudore ? (opzioni.visita?.32:.48) : 0.78;
     maschera.visible = st.o2; piastre.forEach(p => { p.visible = st.piastre; });
+    if(opzioni.visita)lastShadow=-1;
     if (C.pronto && ultimoPaz) {
       const anziano = ultimoPaz.eta >= 62, donna = ultimoPaz.sesso === 'F';
       forma((donna ? 'F' : 'M') + (anziano ? 'v' : ''));
@@ -293,7 +300,12 @@ function crea(el, opzioni = {}) {
     let post = st.post; if (fx.vagale < 4) { fx.vagale += dt / 1000; post = lerp(post, 0.03, Math.sin(Math.min(1, fx.vagale / 4) * Math.PI)); }
     sup.rotation.x = post;
     fase += dt / 1000 * (st.fr / 60) * Math.PI * 2;
-    const resp = st.fr > 0 ? (Math.sin(fase) * 0.5 + 0.5) : 0, amp = st.fr > 26 ? 0.035 : 0.055;
+    const visual=profilo&&root.VisitaPersona.motion(st,opzioni.stato(),tempo,fase,statico);
+    const resp=visual?visual.breath:st.fr>0?(Math.sin(fase)*.5+.5):0,amp=st.fr>26?.035:.055;
+    if(budget?.sample(dt))renderer.setPixelRatio(budget.ratio);
+    if(budget&&renderer.shadowMap.enabled&&(tempo-lastShadow>.24||Math.abs(st.post-st.postT)>.01)){
+      renderer.shadowMap.needsUpdate=true;lastShadow=tempo;
+    }
     let salto = 0;
     if (fx.scossa < 2) fx.scossa += dt / 1000;
     if (fx.scossa < 0.7) { const u = fx.scossa / 0.7; salto = Math.sin(Math.min(1, u * 2.4) * Math.PI) * (1 - u); lampo.intensity = Math.max(0, 1 - u * 3) * 3.2; } else lampo.intensity = 0;
@@ -302,32 +314,39 @@ function crea(el, opzioni = {}) {
     if (C.pronto) {
       const O = C.ossa;
       O.root.quaternion.setFromAxisAngle(ASSEX, post + salto * 0.09);
-      if (opzioni.visita && ultimoPz.post==='laterale') O.root.rotateY(.37);
+      if (opzioni.visita){
+        side=lerp(side,ultimoPz.post==='laterale'?.52:0,k);
+        O.root.rotateY(side);cuscino.position.x=.056*side;
+      }
       /* anche estese con lo schienale alzato, gambe accostate, piedi distesi sotto la coperta */
       ['L', 'R'].forEach((l, i) => { qb.setFromAxisAngle(ASSEZ, i ? -0.07 : 0.07); qa.setFromAxisAngle(ASSEX, -post).multiply(qb); O['upperleg01.' + l].quaternion.copy(qa); O['foot.' + l].quaternion.setFromAxisAngle(ASSEX, 0.95); });
       /* torace: si espande con il respiro, si abbassa con le compressioni */
       const sz = (1 + resp * amp) * (1 - comprime * 0.2), torace = C.dati.ossa.indexOf('spine02');
       O.spine02.scale.set(1 + resp * amp * 0.4, 1, sz);
       (C.figli[torace] || []).forEach(i => C.lista[i].scale.set(1 / (1 + resp * amp * 0.4), 1, 1 / sz));
-      posaBraccia(st.mano ? 'petto' : st.cosc === 'incosciente' ? 'aperte' : 'riposo', Math.min(1, k * 1.3));
+      posaBraccia(st.mano && !(profilo&&opzioni.stato().ready) ? 'petto' : st.cosc === 'incosciente' ? 'aperte' : 'riposo', Math.min(1, k * 1.3));
       qa.setFromAxisAngle(ASSEZ, st.capo * 0.5); O.neck01.quaternion.slerp(qa, k);
       qb.setFromAxisAngle(ASSEX, salto * 0.1 - st.capo * 0.15).multiply(qa); O.head.quaternion.slerp(qb, k);
       qa.setFromAxisAngle(ASSEX, (st.fr > 26 ? 0.1 + resp * 0.08 : st.cosc === 'incosciente' ? 0.09 : 0.0)); O.jaw.quaternion.slerp(qa, k);
       M.occhi.color.copy(OCCHIO).lerp(st.cute, st.chiusi);
       if (C.aspetto) C.aspetto.userData.occhi.visible = st.chiusi < .65;
-      if (profilo && C.aspetto && st.cosc !== 'incosciente') {
-        const chiude = !statico && (tempo + ultimoPz.profilo*.24)%4.4 < .13;
-        const occhi = C.aspetto.userData.occhi;
-        occhi.visible=!chiude;
-        occhi.position.x=statico?0:.012*Math.sin(tempo*.9);
-        M.occhi.color.copy(chiude?st.cute:OCCHIO);
-        if(!statico){
-          const mira=Math.max(-.18,Math.min(.18,orbit.th*.15));
-          O.head.rotation.y=lerp(O.head.rotation.y,mira+.018*Math.sin(tempo*.65),Math.min(1,dt/430));
-          if(opzioni.stato().parlaFino>opzioni.stato().ms)O.jaw.rotation.x+=.085*(.5+.5*Math.sin(tempo*22));
+      if (profilo && C.aspetto) {
+        const face=C.aspetto.userData,closed=st.cosc==='incosciente';
+        face.blink(Math.max(visual.blink,st.chiusi),visual.work);
+        face.occhi.visible=!closed&&visual.blink<.83;
+        face.occhi.position.x=visual.gaze+Math.max(-.025,Math.min(.025,orbit.th*.023));
+        face.occhi.position.y=Math.max(-.017,Math.min(.013,(orbit.ph-post)*-.024));
+        for(const brow of face.brows)brow.position.y=visual.brow;
+        for(const sign of [-1,1]){
+          O['clavicle.'+(sign>0?'L':'R')].rotation.z=visual.shrug*sign;
         }
+        O.spine03.scale.z=1+resp*(.035-.016*visual.work);
+        O.neck01.rotation.x=visual.neck;
+        const mira=closed||statico?0:Math.max(-.22,Math.min(.22,orbit.th*.29));
+        O.head.rotation.y=mira+.028*visual.rest-.08*side;
+        O.jaw.rotation.x=visual.jaw;
       }
-      contenitore.position.y = .66 + .015 * Math.min(1, post / .6) + salto * .04;
+      contenitore.position.y = .66 + side*.058 + .015 * Math.min(1, post / .6) + salto * .04;
       contenitore.updateMatrixWorld(true);
       if (C.copertaForma !== C.variante || Math.abs(C.copertaPost - post) > .008) {
         coperta.userData.adatta(C.mesh, C.dati); C.copertaForma = C.variante; C.copertaPost = post;
@@ -349,7 +368,7 @@ function crea(el, opzioni = {}) {
   let presa = null, distanza = 0, zoomInizio = 1;
   const cv = renderer.domElement, dita = new Map();
   const dist = () => { const p = Array.from(dita.values()); return p.length < 2 ? 0 : Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); };
-  const zoom = v => { orbit.zoom = Math.max(.68, Math.min(1.3, v)); misura(); };
+  const zoom = v => { orbit.zoom = Math.max(dettaglio?.21:opzioni.visita?.38:.68, Math.min(1.3, v)); misura(); };
   const ripristina = () => { dettaglio='';orbit.tx=0;orbit.ty=.82;orbit.tz=-.18;orbit.th = .52; orbit.ph = .98; zoom(1); };
   let partenza;
   if(opzioni.visita)cv.addEventListener('pointerup',e=>{
@@ -390,9 +409,9 @@ function crea(el, opzioni = {}) {
       if(!id || id==='letto')return ripristina();
       dettaglio=id;
       orbit.th=id==='monitor'?.45:.06; orbit.ph=id==='monitor'?1.32:Math.max(.32,st.post+.12);
-      orbit.zoom=id==='head'?.30:id==='spine02'?.42:.55;misura();
+      orbit.zoom=id==='head'?.29:id==='spine02'?.43:.55;misura();
     },
-    distruggi() { vivo = false; superficie?.release(); Object.values(C.teste).forEach(ASPETTO.libera); Object.values(C.abiti).forEach(o => o.geometry.dispose()); scene.traverse(o => { if (o.geometry) o.geometry.dispose(); }); Object.values(M).forEach(m => m.dispose()); tex.dispose(); renderer.dispose(); if(opzioni.visita)renderer.forceContextLoss?.(); if (cv.parentNode) cv.parentNode.removeChild(cv); if (controlli.parentNode) controlli.parentNode.removeChild(controlli); },
+    distruggi() { vivo = false; superficie?.release(); Object.values(C.teste).forEach(ASPETTO.libera); Object.values(C.abiti).forEach(o => o.geometry.dispose()); scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if(opzioni.visita&&o.material?.dispose)o.material.dispose(); }); Object.values(M).forEach(m => m.dispose()); tex.dispose(); renderer.dispose(); if(opzioni.visita)renderer.forceContextLoss?.(); if (cv.parentNode) cv.parentNode.removeChild(cv); if (controlli.parentNode) controlli.parentNode.removeChild(controlli); },
     get vivo() { return vivo; }, get pronto() { return C.pronto; }
   };
   misura(); imposta({}, null); disegnaSchermo({}); carica();

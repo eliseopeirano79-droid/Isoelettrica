@@ -233,6 +233,28 @@ def manual():
     assert 'Registrazione interrotta' in p.locator('#vs aside').inner_text()
     assert 'Fogli · 0' in p.locator('#vs nav').inner_text()
     print('Bracciale, dito e polso sui due lati, aiuto e decisione durante ECG OK')
+def people():
+    import time
+    times={}
+    for i in [0,5,28]:
+        goto(i)
+        do('cam-head')
+        cv=p.locator('#vsPatient canvas').first
+        cv.wait_for()
+        p.wait_for_timeout(1750)
+        box=cv.bounding_box()
+        box['height']-=72
+        t=time.perf_counter()
+        samples=[]
+        while time.perf_counter()-t<10:
+            samples.append(round(time.perf_counter()-t,3))
+            p.screenshot(clip=box,path=out/('p%d-%02d.jpg'%(i,len(samples))),quality=86)
+            p.wait_for_timeout(240)
+        times[i]=samples
+        print(i,len(samples),'fotogrammi')
+        do('list')
+    (out/'tempi.json').write_text(json.dumps(times))
+
 def spatial():
     goto(0)
     if '--light' in sys.argv:
@@ -248,6 +270,12 @@ def spatial():
     do('spatial')
     assert p.locator('.vs-map circle').count()>=2
     snap('18-punto')
+    do('listen');do('scope')
+    p.wait_for_timeout(650)
+    p.mouse.click(r['x']+r['width']*.52,r['y']+r['height']*.40)
+    p.locator('#vsIntensity').get_by_text('Toni',exact=False).wait_for(timeout=10000)
+    do('take');snap('26-ascolto-3d')
+    do('post-laterale');snap('27-laterale')
     do('list')
     for i in [1,2,3,4,5,7,14]:
         goto(i)
@@ -309,6 +337,7 @@ def run():
     if '--simpson' in sys.argv:return contours()
     if '--percorsi' in sys.argv:return parcours()
     if '--manuale' in sys.argv:return manual()
+    if '--persone' in sys.argv:return people()
     if '--spatial' in sys.argv:return spatial()
     if '--turno' in sys.argv:return duty()
     if '--valvola' in sys.argv:return mitral()

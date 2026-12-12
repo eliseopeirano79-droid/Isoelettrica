@@ -67,7 +67,11 @@ function create(ctx){
  }
  function store(a){
   const first=a.frames[0];if(!first)return notice('Nessun fotogramma disponibile.');
-  a.quality=first.quality;a.pose=first.pose;
+  const good=a.frames.filter(f=>f.quality.ok).length;
+  const worst=a.frames.find(f=>!f.quality.ok);
+  a.quality={...(worst?.quality||first.quality),ok:good===a.frames.length,
+   short:a.frames.some(f=>f.quality.short),msg:good+' / '+a.frames.length+' fotogrammi adeguati. '+(worst||first).quality.msg};
+  a.pose=first.pose;
   a.peak=a.frames.reduce((best,f,i)=>{
    const v=Math.max(0,...f.samples.map(Math.abs));
    return v>best.speed?{speed:v,index:i}:best;

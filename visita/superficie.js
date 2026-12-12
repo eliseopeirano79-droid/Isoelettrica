@@ -31,6 +31,7 @@ function room(T,scene,kind){
  if(kind==='reparto')for(let i=0;i<15;i++)box(-1.48+.034*Math.cos(i),1.3,-1.63+i*.18,.08,2.4,.19,0x667a8b);
 }
 function vary(H,n){
+ H.visita=true;
  const [skin,hair,gown,w,z]=palettes[n%8];
  const g=(v,m,r)=>Math.exp(-((v-m)**2)/(r*r));
  for(const v of Object.values(H.varianti)){
@@ -106,6 +107,13 @@ function attach(T,C,scene,view){
   shader.fragmentShader='varying vec3 puntoCute; uniform vec3 aperture[11];\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\n for(int i=0;i<11;i++){if(distance(puntoCute,aperture[i])<0.24) discard;}');
  };
  C.camice.material.needsUpdate=true;
+ // Punti solidali al triangolo anche quando la camera si sposta.
+ const wireGeo=new T.BufferGeometry(),path=new T.BufferAttribute(new Float32Array(26*3),3);
+ wireGeo.setAttribute('position',path);
+ const wire=new T.Line(wireGeo,new T.LineBasicMaterial({color:0xcedadb}));
+ wire.frustumCulled=false;wire.visible=false;group.add(wire);
+ const end=new T.Vector3(),guide=new T.Vector3(),start=new T.Vector3(),tmp=new T.Vector3();
+ const axisY=new T.Vector3(0,1,0),axisX=new T.Vector3(),axisZ=new T.Vector3(),basis=new T.Matrix4(),rotation=new T.Quaternion();
  let stamp='';
  function reset(){
   for(const item of objects){item.top.material.dispose();item.obj.children[2]?.material.dispose();group.remove(item.obj);}
@@ -115,8 +123,8 @@ function attach(T,C,scene,view){
   const cfg=view(),next=JSON.stringify([cfg.pads,cfg.aha,cfg.ready,cfg.tip,cfg.tools?.listen,cfg.probe]);
   if(stamp!==next){
    stamp=next;reset();ports.forEach(pt=>pt.setScalar(50));
-   const pads=cfg.ready?[...cfg.pads]:[];
-   if(cfg.ready&&cfg.probe&&cfg.probe.y<510)pads.push({...cfg.probe,probe:true});
+   const pads=cfg.ready?cfg.pads.filter(p=>p.contact!=='off'):[];
+   if(cfg.ready&&cfg.probe&&cfg.probe.y<510&&cfg.tools.last!=='listen')pads.push({...cfg.probe,probe:true});
    else if(cfg.ready&&cfg.tip&&cfg.tools?.listen)pads.push({...cfg.tip,scope:true});
    for(const p of pads){
     const a=anchor(T,C.mesh,C.dati,C.variante,p);if(!a)continue;
@@ -128,16 +136,38 @@ function attach(T,C,scene,view){
      top.scale.set(1.5,1.3,1.3);top.position.y=.004;top.material.color.setHex(0x1d3c4e);
      const mark=new T.Mesh(cap,new T.MeshBasicMaterial({color:0x00b8dc}));
      mark.scale.set(.44,1,.5);mark.position.set(.012,.017,0);obj.add(mark);
-    }if(p.scope)obj.scale.setScalar(1.6);group.add(obj);objects.push({obj,a,top,p});
+    }if(p.scope){obj.scale.setScalar(1.6);top.scale.y=1.6;}group.add(obj);objects.push({obj,a,top,p});
    }
   }
-  for(const {obj,a,p} of objects){
+  wire.visible=false;
+  for(const {obj,a,p,top} of objects){
    const {pos,normal}=a.update(),chest=p.x>180&&p.x<820;
    obj.position.copy(pos).addScaledVector(normal,chest?.0025:.002);
-   obj.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),normal);
+   obj.quaternion.setFromUnitVectors(axisY,normal);
+   if(p.probe&&cfg.pose?.plane){
+    // L'atlante ha x a sinistra, y craniale, z anteriore. Trasporto
+    // degli assi del fascio sulla colonna animata del manichino.
+    C.ossa.spine02.getWorldQuaternion(rotation);
+    const grip=tmp.fromArray(cfg.pose.plane.d).negate().applyQuaternion(rotation);
+    axisX.fromArray(cfg.pose.plane.u).applyQuaternion(rotation);
+    if(grip.dot(normal)<.22)grip.addScaledVector(normal,.22-grip.dot(normal)).normalize();
+    axisZ.crossVectors(axisX,grip).normalize();axisX.crossVectors(grip,axisZ).normalize();
+    obj.quaternion.setFromRotationMatrix(basis.makeBasis(axisX,grip,axisZ));
+   }
+   if((p.wire!=null&&p.wire===(cfg.wire??cfg.pads[cfg.sel]?.wire))||p.scope||p.probe){
+    wire.visible=true;wire.material.color.copy(top.material.color);
+    start.copy(obj.position).addScaledVector(tmp.copy(axisY).applyQuaternion(obj.quaternion),p.probe?.085:.012);
+    const sign=start.x<0?-1:1;
+    end.set(.52*sign,.68,.28);guide.set(.42*sign,Math.max(start.y+.12,1),start.z+.20);
+    for(let i=0;i<26;i++){
+     const u=i/25;tmp.copy(start).multiplyScalar((1-u)**2).addScaledVector(guide,2*u*(1-u)).addScaledVector(end,u*u);
+     path.setXYZ(i,tmp.x,tmp.y,tmp.z);
+    }
+    path.needsUpdate=true;
+   }
   }
  }
- return {sync,pick:(cam,cv,e)=>pick(T,C,cam,cv,e),release(){reset();scene.remove(group);white.dispose();base.dispose();cap.dispose();}};
+ return {sync,pick:(cam,cv,e)=>pick(T,C,cam,cv,e),release(){reset();scene.remove(group);white.dispose();base.dispose();cap.dispose();wireGeo.dispose();wire.material.dispose();}};
 }
 const api={room,vary,anchor,attach,palettes,local};
 if(typeof module!=='undefined')module.exports=api;else root.VisitaCorpo=api;

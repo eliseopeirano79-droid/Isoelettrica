@@ -93,10 +93,11 @@ async function start(i,resume,options={}){
  const p=$('#vsPatient');
  s.skin='#'+root.VisitaCorpo.palettes[(s.index+s.variant*5)%8][0].toString(16);
  try{localStorage.setItem('vs-light',light?'1':'0');}catch{}
- body=root.ISO_PAZIENTE?.crea(p,{visita:true,room:[0,6,7,8,9].includes(i)?'visita':s.state.pz.polso===false||[1,2,5].includes(i)?'urgenza':'reparto',stato:()=>s,leggera:!!light,tocco:()=>page==='ecg'&&s.spatial&&!!map,applica:p=>map?.place(p)});
+ body=root.ISO_PAZIENTE?.crea(p,{visita:true,room:[0,6,7,8,9].includes(i)?'visita':s.state.pz.polso===false||[1,2,5].includes(i)?'urgenza':'reparto',stato:()=>s,leggera:!!light,tocco:()=>page==='ecg'&&s.spatial&&!!map||page==='listen'&&s.tools.chest,applica:p=>page==='listen'?aux.tocco(p):map?.place(p)});
  function fallback(){
   if(!s||!p.isConnected)return;
   body?.distruggi();body=null;s.spatial=false;if(page==='ecg')go('ecg');
+  if(page==='listen'){s.tools.chest=false;go('listen');}
   p.innerHTML=`<svg viewBox="0 0 1000 680" aria-label="Paziente, schema in due dimensioni">${root.VisitaMappa.anatomy(s).replaceAll(/vs(Skin|Body|Glow|Cloth)/g,'vsBed$1')}</svg>`;
  }
  if(body){body.suErrore=fallback;posture();}else fallback();
@@ -158,6 +159,7 @@ function tools(){
 }
 function go(next){
  if(!s)return;
+ if(next==='listen'||next==='eco'||next==='probe')s.tools.last=next;
  if(next==='fogli'&&!s.records.length){if(s.extensions.at(-1)?.leads)return aux.showExtra(s.extensions.length-1);notice('Nessun foglio acquisito.');return;}
  root.VisitaTutor.cancel();page=next;map=null;tools();notice('');host.classList.remove('collapse');
  const bed=next==='letto',stage=$('#vsStage');

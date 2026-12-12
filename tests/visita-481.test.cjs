@@ -32,3 +32,26 @@ test('Proiezioni · dal dipolo in 5000 istanti, derivate simultanee, sedi specch
   }
  }
 });
+
+const {motion,budget}=require('../visita/persona.js');
+test('Paziente · sforzo respiratorio, incoscienza e movimento ridotto',()=>{
+ const s={seed:7,ms:200,parlaFino:1200};
+ const patient=(cosc,fr,still=false)=>motion({cosc,fr},s,1,Math.PI,still);
+ const a=patient('vigile',14),b=patient('sofferente',28),c=patient('incosciente',0);
+ assert.ok(a.speaking&&!b.speaking&&!c.speaking);
+ assert.ok(b.shrug>a.shrug&&b.effort>a.effort);
+ assert.equal(c.blink,1);assert.equal(c.gaze,0);assert.equal(c.breath,0);
+ const d=patient('vigile',14,true);
+ assert.equal(d.gaze+d.jaw+d.shrug+d.breath,0);
+});
+test('Rendering adattivo · isteresi, limiti e intervalli a scheda sospesa',()=>{
+ for(const lite of [true,false]){
+  const b=budget(lite,2),start=b.ratio;
+  for(let i=0;i<60;i++)b.sample(10000);
+  assert.equal(b.ratio,start);
+  for(let i=0;i<120;i++)b.sample(70);
+  assert.equal(b.ratio,.64);
+  for(let i=0;i<120;i++)b.sample(16);
+  assert.equal(b.ratio,lite?.86:1.35);
+ }
+});

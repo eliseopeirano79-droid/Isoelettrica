@@ -54,7 +54,7 @@ function create(ctx){
  function bed(){
   return `<details><summary>Postura e voce</summary><div class="vs-row">${positions()}${btn('voice',t.speaking?'Disattiva voce':'Voce locale')}</div></details>`;
  }
- const positions=()=>[['supino','Supino'],['semi','Seduto'],['laterale','Fianco sinistro']].map(([key,l])=>btn('post-'+key,l,s.post===key?'chosen':'')).join('');
+ const positions=()=>[['supino','Supino'],['semi','Semiseduto'],['seduto','Seduto'],['laterale','Fianco sinistro']].map(([key,l])=>btn('post-'+key,l,s.post===key?'chosen':'')).join('');
  function result(key,label,value,quality='misurato'){
   const old=s.measure[key];
   const type=old?'controllo':'misura';
@@ -171,11 +171,17 @@ function create(ctx){
   $('aside').innerHTML=`<h2>Confronto</h2><p>Il complesso QRS rappresenta l’attivazione dei ventricoli. Il primo tono (S1) e il polso radiale sono eventi simulati. Controlla se ogni complesso è seguito da entrambi.</p>
    <p>Ai margini della finestra il ritardo può spostare un evento fuori dai dieci secondi.</p>${btn('listen','‹ Ascolta')} ${btn('review','Consegna')}`;
  }
+ function tocco(p){
+  s.tip={...p};t.point={...p};signal();
+ }
  function listen(){
   t.listen=true;
+  const spatial=t.chest&&ctx.body&&s.ready;
+  $('#vsPatient').hidden=!spatial;$('#vsStage').hidden=!!spatial;
+  if(spatial){ctx.body.inquadra('spine02');requestAnimationFrame(()=>ctx.body?.aggiorna(0));}
   $('#vsStage').innerHTML='<svg tabindex="0" role="application" aria-label="Appoggia il fonendoscopio sul torace" class="vs-map" viewBox="0 0 1000 680"></svg>';
-  root.VisitaMappa.mount($('.vs-map'),s,()=>{t.point={...s.tip};signal();},'listen');
-  $('aside').innerHTML=`<h2>Fonendoscopio</h2><p>Scorri sul torace, al collo e verso l’ascella. Ascolta diversi cicli.</p>
+  root.VisitaMappa.mount($('.vs-map'),s,()=>tocco(s.tip),'listen');
+  $('aside').innerHTML=`<h2>Fonendoscopio</h2>${ctx.body&&s.ready?btn('scope',spatial?'Torna alla mappa':'Ausculta sul torace 3D'):''}<p>${spatial?'Tocca la cute per spostare la testina. Trascina per ruotare il paziente.':'Scorri sul torace, al collo e verso l’ascella.'} Ascolta diversi cicli.</p>
    <div class="vs-row">${btn('audio',audio.active?'Spegni audio':'Attiva audio','hot')}${btn('bell',t.bell?'Campana':'Diaframma')}</div>
    <div class="vs-row">${positions()}${btn('breath-inspira','Inspira',t.breath==='inspira'?'chosen':'')}${btn('breath-espira','Espira',t.breath==='espira'?'chosen':'')}</div>
    <output id="vsIntensity"></output>${btn('take','Conserva sede')}${btn('eco','Ecografo →')}
@@ -276,13 +282,14 @@ function create(ctx){
    case 'hand':t.instrument=i;onArm();break;
    case 'sample':sample();break;
    case 'offarm':delete t.places[t.instrument];if(t.instrument==='ox')t.ox=false;onArm();break;
+   case 'scope':t.chest=!t.chest;listen();break;
    case 'audio':if(audio.active)silence();else if(!audio.enable())notice('Audio non disponibile. Usa il riscontro testuale.');listen();break;
    case 'bell':t.bell=!t.bell;listen();break;
    case 'breath':if(s.state.pz.cosc==='incosciente')return notice('Non esegue il comando.');t.breath=i;log('Manovra',i);listen();break;
    case 'count':beginCount();break;
    case 'counts':go('counts');break;
    case 'take':if(!s.tip)return notice('Appoggia prima il fonendoscopio.');s.listens.push({point:{...s.tip},post:s.post,at:s.ms,phase:s.phase,breath:t.breath,bell:t.bell,weights:weights(),beat:R.read(ctx.stream,time(),s.state)});log('Auscultazione',$('#vsIntensity').textContent,'misura');listen();break;
-   case 'hear':{const a=s.listens[i];s.tip={...a.point};listen();if(audio.enable())audio.play(R.sound(c.id,a.beat,a.weights),8000);break;}
+   case 'hear':{const a=s.listens[i];t.point=s.tip={...a.point};t.bell=a.bell;t.breath=a.breath;listen();if(audio.enable())audio.play(R.sound(c.id,a.beat,a.weights),8000);break;}
    case 'priority':s.priority=i;log('Priorità',({urgent:'Immediata',early:'Precoce',scheduled:'Programmata'})[i]);plan();break;
    case 'order':order(i);break;
    case 'skip':{
@@ -319,7 +326,7 @@ function create(ctx){
   ${z.improve.map(([k,v,msg])=>`<p>${msg}</p>`).join('')}${echo?.report()||''}`;
  }
  function open(k){({exam,arm:onArm,listen,counts:showCounts,plan,extra:extension,eco:()=>echo?.open()})[k]?.();}
- return {tabs,open,action,tick,bed,report,visible,extra,showExtra,archiveLinks,say,silence,dispose(){silence();echo?.dispose();}};
+ return {tabs,open,action,tick,bed,report,visible,extra,showExtra,archiveLinks,tocco,say,silence,dispose(){silence();echo?.dispose();}};
 }
 root.VisitaClinica={create};
 })(window);

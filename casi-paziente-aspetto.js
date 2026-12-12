@@ -180,9 +180,9 @@ function camice(H, k, corpo, materiale) {
   const gr = H.gr.find(g => g.m === 1), pp = [], nn = [], ii = [], ww = [];
   function vert(i) {
     const x = source[i * 3], y = source[i * 3 + 1], z = source[i * 3 + 2];
-    const collo = z > .2 ? 5.44 + .65 * Math.min(Math.abs(x) / .70, 1) : 5.86;
+    const collo = z > .2 ? (H.visita?5.06+.78*Math.min(Math.abs(x)/1.09,1):5.44+.65*Math.min(Math.abs(x)/.70,1)) : 5.86;
     const pesi = {}; for (let c = 0; c < 4; c++) pesi[si.array[i * 4 + c]] = (pesi[si.array[i * 4 + c]] || 0) + sw.array[i * 4 + c];
-    return { p: V(gp.getX(i), gp.getY(i), gp.getZ(i)).addScaledVector(V(gn.getX(i), gn.getY(i), gn.getZ(i)), .055), n: V(gn.getX(i), gn.getY(i), gn.getZ(i)), pesi, f: collo - y };
+    return { p: V(gp.getX(i), gp.getY(i), gp.getZ(i)).addScaledVector(V(gn.getX(i), gn.getY(i), gn.getZ(i)), H.visita?.066:.055), n: V(gn.getX(i), gn.getY(i), gn.getZ(i)), pesi, f: collo - y };
   }
   function inter(a, b) {
     const t = a.f / (a.f - b.f), pesi = {};
@@ -226,7 +226,7 @@ function testa(H, k, materiali, identita) {
   const supporto = new T.Mesh(geo, new T.MeshBasicMaterial({ side: T.DoubleSide })); supporto.updateMatrixWorld(true);
   const centro = V(0, 7.62, .45), ray = new T.Raycaster(), memoria = new Map();
   function punto(theta, phi) {
-    if(visita)phi+=.008;
+    if(visita)phi+=.008+.105*Math.sin(theta*1.9)*(identita%2?1:-1);
     const chiave = theta.toFixed(5) + ':' + phi.toFixed(5); if (memoria.has(chiave)) return memoria.get(chiave).clone();
     const d = V(Math.sin(theta) * Math.sin(phi), Math.cos(theta), Math.sin(theta) * Math.cos(phi));
     ray.set(centro.clone().addScaledVector(d, 4), d.clone().negate());
@@ -234,6 +234,13 @@ function testa(H, k, materiali, identita) {
     const p = hit ? hit.point.clone() : centro.clone().add(V(d.x * .79, d.y * .9, d.z * 1.02));
     const volume = (visita?.068+.018*(identita%4):.055) + .09 * Math.pow(Math.max(0, Math.cos(theta)), 2) + (donna ? .045 : 0);
     p.addScaledVector(d, volume + .012 * Math.sin(phi * 22 + theta * 5));
+    if(visita){
+      const curl=identita%4===2||identita%4===3;
+      const body=Math.sin(theta)*Math.max(0,Math.cos(phi));
+      p.x+=.12*body*(identita%2?1:-1);
+      p.y+=.084*body*(1+Math.sin(phi*4+theta));
+      if(curl)p.addScaledVector(d,.04*Math.sin(phi*31+theta*6)*Math.sin(theta*22));
+    }
     memoria.set(chiave, p.clone()); return p;
   }
   const limite = phi => 1.45 + (visita?(.055*(identita%3-1)-.14*Number(anziano))*(1+Math.cos(phi))*.5:0) + .46 * Math.pow((1 - Math.cos(phi)) / 2, .6) + .07 * Math.sin(phi) * Math.max(0, Math.cos(phi));
@@ -269,20 +276,23 @@ function testa(H, k, materiali, identita) {
   function cute(x, y) { ray.set(V(x, y, 4), V(0, 0, -1)); const a = ray.intersectObject(supporto, false)[0]; return a ? a.point.z : 1.35; }
   const occhi = new T.Group(); occhi.name = 'Iride e pupille'; gruppo.add(occhi);
   for (const lato of [-1, 1]) {
-    const x = .308 * lato, y = 7.284;
-    const iride = new T.Mesh(new T.SphereGeometry(.064, 24, 16), materiali.iride); iride.scale.set(.88, 1, .21); iride.position.set(x, y, visita?1.397:1.387); occhi.add(iride);
-    const pupilla = new T.Mesh(new T.SphereGeometry(.027, 20, 12), materiali.pupilla); pupilla.scale.z = .26; pupilla.position.set(x, y, visita?1.409:1.400); occhi.add(pupilla);
-    const luce = new T.Mesh(new T.SphereGeometry(.008, 8, 6), materiali.riflesso); luce.position.set(x - .017, y + .022, visita?1.419:1.410); occhi.add(luce);
+    const eye=H.ossa.indexOf('orbicularis03.'+(lato>0?'L':'R'))*3;
+    const x = visita?v.giunti[eye]:.308*lato, y = visita?v.giunti[eye+1]:7.284;
+    const iride = new T.Mesh(new T.SphereGeometry(.064, 24, 16), materiali.iride); iride.scale.set(.88, 1, .21); iride.position.set(x, y, visita?1.395:1.387); occhi.add(iride);
+    const pupilla = new T.Mesh(new T.SphereGeometry(.027, 20, 12), materiali.pupilla); pupilla.scale.z = .26; pupilla.position.set(x, y, visita?1.405:1.400); occhi.add(pupilla);
+    const luce = new T.Mesh(new T.SphereGeometry(.008, 8, 6), materiali.riflesso); luce.position.set(x - .017, y + .022, visita?1.412:1.410); occhi.add(luce);
     const pp = [];
-    for (let i = 0; i <= 12; i++) { const t = i / 12, xx = lato * (.13 + t * .45), yy = 7.48 + .065 * Math.sin(t * Math.PI) - .025 * t; pp.push(V(xx, yy, cute(xx, yy) + .022)); }
-    const sopr = cucitura(pp, filoMat, .020); sopr.name = 'Sopracciglio'; gruppo.add(sopr);
+    for (let i = 0; i <= 12; i++) { const t = i / 12, xx = lato * (.13 + t * .45), yy = 7.48 + (visita?.025*(identita%3-1):0) + .065 * Math.sin(t * Math.PI) - .025 * t; pp.push(V(xx, yy, cute(xx, yy) + .022)); }
+    const sopr = cucitura(pp, filoMat, visita?(donna?.013:.017):.020); sopr.name = 'Sopracciglio'; gruppo.add(sopr);
+    if(visita)(gruppo.userData.brows??=[]).push(sopr);
   }
   gruppo.userData.occhi = occhi;
+  if(visita)root.VisitaPersona.eyelids(T,H,k,gruppo,materiali);
   geo.dispose(); supporto.material.dispose(); return gruppo;
 }
 function libera(gruppo) {
   const geos = new Set(), mats = new Set();
-  gruppo.traverse(o => { if (o.geometry) geos.add(o.geometry); if (o.material && o.material.userData && o.material.userData.privato) mats.add(o.material); });
+  gruppo.traverse(o => { if (o.geometry) geos.add(o.geometry); if (o.material && o.material.userData && (o.material.userData.privato||o.material.userData.volto)) mats.add(o.material); });
   geos.forEach(g => g.dispose()); mats.forEach(m => m.dispose());
 }
 root.ISO_PAZIENTE_ASPETTO = { raccordo, biancheria, guanciale, varianti, veste, camice, testa, libera };
