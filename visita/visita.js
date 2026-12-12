@@ -129,7 +129,10 @@ function tick(t){
    const rem=s.pending.at+10000-s.ms;
    if(rem<=0){
     const r=s.pending;s.records.push(r);delete s.pending;
-    log('ECG '+r.label,'Acquisizione conclusa','ecg');go('fogli');save();
+    log('ECG '+r.label,'Acquisizione conclusa','ecg');
+    if(page==='ecg')go('fogli');
+    else{tools();notice('Foglio '+r.label+' disponibile. Puoi terminare la manovra in corso e aprire Fogli.');}
+    save();
    }else if($('#vsWait'))$('#vsWait').textContent='Acquisizione in corso · '+Math.ceil(rem/1000)+' s';
   }
   if(!$('#vsPatient').hidden)body?.aggiorna(dt);
@@ -255,6 +258,7 @@ function timeline(){
  return s.log.filter(l=>l.type!=='tecnica').map(l=>`<details><summary>${fmt(l.at)}　${esc(l.action)}</summary>${esc(String(l.result))}</details>`).join('');
 }
 function finish(){
+ if(s.pending)return notice('Acquisizione in corso. Puoi tornare alla visita o attendere il foglio.');
  aux?.visible(false,'fine');
  s.done=true;save();page='fine';host.dataset.page=page;tools();
  $('#vsStage').innerHTML=`<div class="vs-report"><span class="vs-tag">REVISIONE · SCENARIO SINTETICO</span><h2>${esc(c.dx)}</h2><p>${esc(c.why)}</p>

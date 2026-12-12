@@ -154,6 +154,10 @@ def parcours():
     print('Posteriori senza dati inventati OK')
     assert 'Irregolare' in consult(3)
     do('measure-monitor');do('listen');tap(610,390);do('take')
+    do('count')
+    p.locator('#vsStage').get_by_text('Gli stessi dieci secondi',exact=True).wait_for(timeout=24000)
+    print(p.locator('#vsStage p').last.inner_text())
+    snap('24-simultaneo')
     close('Fibrillazione atriale da verificare','frequenza','early')
     print('Ritmo irregolare OK')
     for i in [5,8,6]:
@@ -192,6 +196,38 @@ def parcours():
     snap('21-polso')
     close('Attività elettrica senza polso','compressioni')
     print('PEA OK')
+def manual():
+    def hand(x,y):
+        r=p.locator('#vs .vs-map').bounding_box()
+        z=min(r['width']/620,r['height']/680)
+        return r['x']+r['width']/2+(x-500)*z, r['y']+r['height']/2+(y-340)*z
+    def read(x,y):
+        p.mouse.click(*hand(x,y));do('sample')
+        return p.locator('#vsReading').inner_text()
+    goto(0)
+    do('consent');do('exam');do('measure-circ');do('arm')
+    assert 'non attendibile' in read(490,300)
+    p.mouse.move(*hand(490,300));p.mouse.down()
+    p.mouse.move(*hand(492,125),steps=8);p.mouse.up();do('sample')
+    assert 'mmHg' in p.locator('#vsReading').inner_text()
+    do('hand-ox')
+    assert 'non attendibile' in read(490,275)
+    assert '%' in read(508,613)
+    do('hand-polso')
+    assert 'Regolare' in read(465,410)
+    snap('23-braccio')
+    do('side-sx')
+    assert 'non attendibile' in read(465,410)
+    assert 'Regolare' in read(535,411)
+    do('list');goto(28)
+    do('exam');do('arm');do('hand-ox')
+    assert 'Nessuna onda' in read(508,613)
+    do('letto');do('ready');do('ecg');do('record');do('help')
+    do('plan');p.locator('#vsChoice').select_option('compressioni');do('decide')
+    do('review')
+    assert 'Registrazione interrotta' in p.locator('#vs aside').inner_text()
+    assert 'Fogli · 0' in p.locator('#vs nav').inner_text()
+    print('Bracciale, dito e polso sui due lati, aiuto e decisione durante ECG OK')
 def spatial():
     goto(0)
     if '--light' in sys.argv:
@@ -267,6 +303,7 @@ def run():
     if '--light' in sys.argv:p.locator('#vsLite').check()
     if '--simpson' in sys.argv:return contours()
     if '--percorsi' in sys.argv:return parcours()
+    if '--manuale' in sys.argv:return manual()
     if '--spatial' in sys.argv:return spatial()
     if '--turno' in sys.argv:return duty()
     if '--valvola' in sys.argv:return mitral()
@@ -275,6 +312,10 @@ def run():
     if gl:
         print('20 rAF · fps e heap',p.evaluate('''async()=>{let t=performance.now();for(let i=0;i<20;i++)await new Promise(r=>requestAnimationFrame(r));return [20000/(performance.now()-t),performance.memory.usedJSHeapSize]}'''))
     do('q-1');mount(True)
+    do('standard')
+    assert 'RA' in p.locator('#vs .vs-map text').all_text_contents()
+    do('standard')
+    assert 'RA' not in p.locator('#vs .vs-map text').all_text_contents()
     snap('02-montaggio')
     assert 'invert' not in p.locator('#vs').inner_text().lower()
     if gl:

@@ -8,7 +8,7 @@ function create(ctx){
  s.listens??=[];s.measure??={};s.extensions??=[];s.labs??=[];
  const echo=root.VisitaEco?.create(ctx);
  const tabs=[['exam','Esame'],['listen','Ascolta'],['eco','Eco'],['plan','Decisioni']];
- let lastV,prevDraw=0,replay,lung=0;
+ let lastV,lastPulse,prevDraw=0,replay,lung=0;
  const time=()=>3000+s.ms-s.epoch;
  const stats=()=>R.windowStats(ctx.stream,time(),s.state,Math.min(time(),10000));
  const weights=()=>R.weights(c.id,s.tip||{x:490,y:280},s.post,t.breath,t.bell);
@@ -24,9 +24,10 @@ function create(ctx){
   const k=R.read(ctx.stream,at,s.state);
   if(k.qrs!=null&&k.qrs!==lastV){
    lastV=k.qrs;
-   if(k.pulse)ctx.body?.battito();
+
    if(ctx.page==='listen'&&audio.active&&s.tip)audio.play(R.sound(c.id,k,weights()),8000,k.elapsed/1000);
   }
+  if(k.pulse&&k.elapsed>=k.delay&&lastPulse!==k.qrs){lastPulse=k.qrs;ctx.body?.battito();}
   if(ctx.page==='listen'&&audio.active&&s.tip&&s.state.fr&&s.ms>=lung){
    const data=new Float32Array(2000),breath=Math.sin(s.ms/60000*s.state.fr*2*Math.PI),a=weights().lung*(.013+.033*Math.max(0,breath));
    const rand=root.ECG.rng(s.seed+Math.floor(s.ms));
@@ -49,7 +50,7 @@ function create(ctx){
    a.ready=true;log(a.label,a.value,'referto');q[a.key]=a.value;notice('Disponibile · '+a.label);
    if(ctx.page==='plan')plan();
   }
-  echo?.tick(k);
+  countTick();echo?.tick(k);
  }
  function bed(){
   return `<details><summary>Postura e voce</summary><div class="vs-row">${positions()}${btn('voice',t.speaking?'Disattiva voce':'Voce locale')}</div></details>`;
@@ -66,6 +67,8 @@ function create(ctx){
   ${t.monitor?'<canvas width="800" height="154" id="vsMonitor" aria-label="Monitor continuo in derivazione II"></canvas>':''}
   <div class="vs-row">${btn('measure-cosc','Valuta coscienza')}${btn('measure-resp','Osserva il respiro')}${btn('measure-skin','Esplora cute e collo')}${btn('measure-chest','Palpa il torace')}</div>
   <h3>Circolo e ossigenazione</h3>
+  ${btn('arm','Posiziona gli strumenti sul braccio','hot')}
+  <p>Oppure usa le misure con posizionamento assistito.</p>
   <div class="vs-row">${btn('measure-polso','Palpa il polso')}${btn('measure-ox','Saturimetro al dito')}${btn('measure-monitor',t.monitor?'Scollega monitor':'Collega monitor · 3 elettrodi')}</div>
   <h3>Pressione arteriosa</h3><div class="vs-row">
   ${btn('measure-circ','Misura circonferenza')}<select data-native aria-label="Bracciale" id="vsCuff"><option>22–26 cm</option><option>27–34 cm</option><option>35–44 cm</option></select>
@@ -77,7 +80,40 @@ function create(ctx){
   $('aside').innerHTML=`<h2>Rilievi</h2>${Object.keys(s.measure).length?'':'<p>Nessun dato ancora raccolto.</p>'}
    ${Object.values(s.measure).sort((a,b)=>b.at-a.at).map(m=>`<article><b>${m.label}</b><br>${esc(m.value)}<small>${fmt(m.at)} · ${m.phase!==s.phase?'stato precedente':m.quality}</small><hr></article>`).join('')}`;
  }
- function measure(key){
+ const instrument={pa:'Bracciale',ox:'Saturimetro',polso:'Polso radiale'};
+ function onArm(){
+  t.places??={};t.instrument??='pa';t.side??='dx';
+  const key=t.instrument;
+  $('#vsStage').innerHTML='<svg class="vs-map" tabindex="0" role="application" aria-label="Arto superiore. Appoggia lo strumento con un tocco oppure usa i tasti freccia."></svg>';
+  $('aside').innerHTML=`<h2>Arto superiore</h2>
+   <div class="vs-row">${['dx','sx'].map((a,i)=>btn('side-'+a,i?'Sinistro':'Destro',t.side===a?'chosen':'')).join('')}</div>
+   <div class="vs-row">${Object.keys(instrument).map(a=>btn('hand-'+a,instrument[a],key===a?'chosen':'')).join('')}</div>
+   <p>Scegli lo strumento e tocca o trascina sull’arto. Con la tastiera usa le frecce sulla figura.</p>
+   ${key==='pa'?`<label>Taglia <select data-native id="vsArmCuff"><option>22–26 cm</option><option>27–34 cm</option><option>35–44 cm</option></select></label>
+   <label>Postura <select data-native id="vsArmLevel"><option>All’altezza del cuore</option><option>Non sostenuto</option></select></label>
+   <p>Circonferenza · ${s.measure.circ?.value||'da misurare in Esame'}</p>`:''}
+   <div class="vs-row">${btn('sample',key==='polso'?'Palpa qui':'Misura qui','hot')}${btn('offarm','Rimuovi')}${btn('exam','‹ Esame')}</div>
+   <output id="vsReading" aria-live="polite"></output>`;
+  if(key==='pa'){
+   $('#vsArmCuff').selectedIndex=t.cuff??1;$('#vsArmLevel').selectedIndex=t.level||0;
+   $('#vsArmCuff').onchange=e=>{t.cuff=e.target.selectedIndex;onArm();};
+   $('#vsArmLevel').onchange=e=>{t.level=e.target.selectedIndex;onArm();};
+  }
+  root.VisitaMappa.arm($('.vs-map'),s,key,()=>{$('#vsReading').textContent='';});
+ }
+ function sample(){
+  const k=t.instrument,p=t.places[k],out=$('#vsReading');
+  if(p?.side!==t.side){out.textContent='Appoggia lo strumento su questo arto.';return;}
+  log('Posizione · '+instrument[k],p.side+' · '+p.x+', '+p.y+' sulla mappa','strumento');
+  if(root.VisitaMappa.armSite(p,k))measure(k,true);
+  else{
+   if(k==='ox')t.ox=false;
+   result(k,instrument[k],'La sede non consente una misura interpretabile','non attendibile');
+  }
+  const m=s.measure[k];
+  out.textContent=fmt(m.at)+' · '+m.value+' · '+m.quality;
+ }
+ function measure(key,manual=false){
   const v=s.state,st=stats(),pulse=v.pz.polso!==false&&st.pulse>0;
   const size=[1,2,2,1,1,0,2,1][(s.index+s.variant*5)%8];
   switch(key){
@@ -85,7 +121,7 @@ function create(ctx){
    case 'resp':result(key,'Respiro',v.fr?v.fr+' atti/min':'Non respira normalmente');break;
    case 'skin':result(key,'Ispezione',(({pallido:'Pallore',cianosi:'Colorito cianotico'})[v.pz.cute]||'Colorito abituale')+(v.pz.sudore?' · sudorazione':'')+(['tamponamento','embolia'].includes(c.id)&&!s.phase?' · giugulari turgide':''),'osservato');break;
    case 'chest':result(key,'Palpazione',c.id==='parete'?'Il dolore si riproduce alla pressione parasternale.':'Dolore locale non evocato.');break;
-   case 'polso':result(key,'Polso',!pulse?'Non apprezzabile':(st.irregular?'Irregolare':'Regolare')+(c.id==='tamponamento'&&!s.phase?' · più debole in inspirazione':'')+' · '+st.pulse+' pulsazioni su '+st.count+' cicli in '+(Math.min(10,time()/1000)).toFixed(1)+' s');break;
+   case 'polso':result(key,'Polso',!pulse?'Non apprezzabile':(st.pulse<3?'Pochi cicli, ripeti la palpazione':st.irregular?'Irregolare':'Regolare')+(c.id==='tamponamento'&&!s.phase?' · più debole in inspirazione':'')+' · '+st.pulse+' pulsazioni'+(t.monitor?' e '+st.count+' complessi sul monitor':'')+' in '+(Math.min(10,time()/1000)).toFixed(1)+' s');break;
    case 'ox':t.ox=true;result(key,'Saturazione periferica',!pulse?'Nessuna onda pulsatile':v.spo2==null?'Valore non disponibile':v.spo2+' %',pulse&&v.spo2!=null?'saturimetro':'non attendibile');break;
    case 'monitor':t.monitor=!t.monitor;posture();result(key,'Monitor',t.monitor?(st.rate?st.rate+' /min':'Frequenza non disponibile'):'Scollegato','ritmo elettrico');break;
    case 'circ':result(key,'Circonferenza del braccio',[25,31,38][size]+' cm','dato simulato');break;
@@ -94,7 +130,47 @@ function create(ctx){
     result(key,'Pressione arteriosa',!good?'Ricontrolla taglia e posizione':!pulse?'Non rilevabile':v.pa+' mmHg',good?'bracciale':'non attendibile');break;
    }
   }
-  exam();
+  if(!manual)exam();
+ }
+ // I conteggi cadono nella stessa finestra temporale chiusa a sinistra.
+ // Una pulsazione successiva al bordo destro appartiene al periodo seguente.
+ let pendingCount=null;
+ s.counts??=[];
+ function beginCount(){
+  if(s.paused)return notice('Riprendi il tempo clinico.');
+  if(!t.monitor||s.measure.polso?.phase!==s.phase||s.measure.polso.quality==='non attendibile')
+   return notice('Collega il monitor e cerca il polso in Esame prima del confronto.');
+  if(!s.tip||weights().tone<.15)return notice('Scegli una sede in cui ascoltare il cuore.');
+  if(pendingCount)return;
+  pendingCount={at:s.ms,phase:s.phase,point:{...s.tip},post:s.post,weights:weights()};
+  notice('Confronto in corso. Mantieni la sede per dieci secondi.');
+ }
+ function countTick(){
+  if(!pendingCount)return;
+  const a=pendingCount,left=a.at+10000-s.ms;
+  if(ctx.page!=='listen'||!$('#vsCount')||!t.monitor||a.phase!==s.phase||a.point.x!==s.tip?.x||a.point.y!==s.tip?.y||a.post!==s.post){
+   pendingCount=null;notice('Confronto interrotto. Ripeti con strumenti e sede invariati.');return;
+  }
+  if(left>0){$('#vsCount').textContent='Acquisizione · '+Math.ceil(left/1000)+' s';return;}
+  const start=3000+a.at-s.epoch,st=R.windowStats(ctx.stream,start+10000,s.state);
+  for(const k of ['vs','tones','radial'])a[k]=st[k].map(u=>u-start);
+  pendingCount=null;s.counts.push(a);
+  log('Confronto simultaneo · 10 s',a.vs.length+' QRS, '+a.tones.length+' primi toni, '+a.radial.length+' pulsazioni','misura');
+  notice('Confronto salvato.');ctx.save();go('counts');
+ }
+ function showCounts(){
+  const rows=[['vs','QRS','#84dfe2'],['tones','S1','#f5c99d'],['radial','Polso','#9ae3ac']];
+  $('#vsStage').innerHTML=`<div class="vs-report"><h2>Gli stessi dieci secondi</h2>
+   ${s.counts.slice().reverse().map(a=>`<p>${fmt(a.at)} – ${fmt(a.at+10000)} · ${a.phase===s.phase?'stato attuale':'stato precedente'}</p>
+   <svg viewBox="0 0 820 245" role="img" aria-label="Eventi elettrici, primo tono e pulsazioni sui dieci secondi">
+   <rect width="820" height="245" fill="#102030" rx="14"/>
+   ${Array.from({length:11},(_,i)=>`<path d="M${118+62*i} 17v188" stroke="#304857"/><text x="${118+62*i}" y="229" text-anchor="middle" fill="#bfced8" font-size="17">${i} s</text>`).join('')}
+   ${rows.map(([k,label,color],i)=>`<g transform="translate(0 ${51+i*61})"><text y="7" x="14" font-size="21" fill="${color}">${label}</text>
+   ${a[k].map(u=>`<path d="M${118+u*.062} -17v34" stroke="${color}" stroke-width="4" stroke-linecap="round"/>`).join('')}
+   <text y="7" x="764" fill="${color}" font-size="23">${a[k].length}</text></g>`).join('')}</svg>
+   <p>${a.vs.length} complessi, ${a.tones.length} primi toni simulati e ${a.radial.length} pulsazioni periferiche.</p>`).join('')}</div>`;
+  $('aside').innerHTML=`<h2>Confronto</h2><p>Il complesso QRS rappresenta l’attivazione dei ventricoli. Il primo tono (S1) e il polso radiale sono eventi simulati. Controlla se ogni complesso è seguito da entrambi.</p>
+   <p>Ai margini della finestra il ritardo può spostare un evento fuori dai dieci secondi.</p>${btn('listen','‹ Ascolta')} ${btn('review','Consegna')}`;
  }
  function listen(){
   t.listen=true;
@@ -104,6 +180,7 @@ function create(ctx){
    <div class="vs-row">${btn('audio',audio.active?'Spegni audio':'Attiva audio','hot')}${btn('bell',t.bell?'Campana':'Diaframma')}</div>
    <div class="vs-row">${positions()}${btn('breath-inspira','Inspira',t.breath==='inspira'?'chosen':'')}${btn('breath-espira','Espira',t.breath==='espira'?'chosen':'')}</div>
    <output id="vsIntensity"></output>${btn('take','Conserva sede')}${btn('eco','Ecografo →')}
+   <div class="vs-row">${btn('count','Confronta monitor, toni e polso')}${s.counts.length?btn('counts','Rivedi confronti'):''}</div><output id="vsCount"></output>
    <h3>Sedi raccolte</h3>${s.listens.map((p,i)=>btn('hear-'+i,'Sede '+(i+1)+' · '+fmt(p.at))).join('')}`;signal();
  }
  function signal(){
@@ -135,18 +212,24 @@ function create(ctx){
  }
  function decide(){
   const choice=$('#vsChoice').value;
-  if(s.paused||s.pending)return notice('Completa l’acquisizione e riprendi il tempo prima di cambiare stato clinico.');
+  if(s.paused)return notice('Riprendi il tempo prima di cambiare stato clinico.');
   if(!$('#vsCheck').checked&&!['compressioni','osserva','specialista'].includes(choice))return notice('Prima verifica rischi e dati mancanti.');
   if(choice==='compressioni'){s.help=true;log('Allerta équipe');}
   s.choice=choice;log('Decisione · '+P.choices[choice],s.notes[2]||'','ipotesi');
   const next=P.next(c,s,choice),lab=['membrana','elettroliti'].includes(choice);
   if(lab&&!q.k?.includes('mmol/L'))return notice('Dati di laboratorio insufficienti per simulare questa scelta.');
   if(next){
+   if(s.pending){
+    const duration=Math.floor(s.ms-s.pending.at);
+    log('Registrazione interrotta',duration+' ms prima del cambio di stato. Nessun foglio completo.','ecg');
+    delete s.pending;
+    notice('La manovra ha interrotto l’ECG. Puoi registrarlo di nuovo.');
+   }
    s.phase++;s.state=structuredClone(c.states[next]);s.epoch=s.ms;
    if(c.id==='iperkaliemia'&&next==='spostato')s.state.ecg[1].k=5.9;
    s.opening=s.state.pz.cosc==='incosciente'?'La persona non risponde.':s.state.txt;
    s.pose=null;
-   ctx.bootStream();ctx.stream.ensure(3000);posture();lastV=null;
+   ctx.bootStream();ctx.stream.ensure(3000);posture();lastV=null;lastPulse=null;
    log('Dopo l’intervento dell’équipe',s.state.txt,'decorso');
    if(ctx.eco){echo.dispose();ctx.eco.remove();ctx.eco=null;}
   }else log('Rivalutazione richiesta','Nessun cambiamento fisiologico documentato per questa scelta.');
@@ -188,10 +271,17 @@ function create(ctx){
   switch(cmd){
    case 'voice':t.speaking=!t.speaking;go('letto');if(t.speaking)say(s.opening);break;
    case 'post':s.post=i;posture();log('Postura',i);go(ctx.page);break;
-   case 'measure':measure(i);break;
+   case 'measure':log('Posizionamento assistito',i,'strumento');measure(i);break;
+   case 'arm':go('arm');break;
+   case 'side':t.side=i;onArm();break;
+   case 'hand':t.instrument=i;onArm();break;
+   case 'sample':sample();break;
+   case 'offarm':delete t.places[t.instrument];if(t.instrument==='ox')t.ox=false;onArm();break;
    case 'audio':if(audio.active)silence();else if(!audio.enable())notice('Audio non disponibile. Usa il riscontro testuale.');listen();break;
    case 'bell':t.bell=!t.bell;listen();break;
    case 'breath':if(s.state.pz.cosc==='incosciente')return notice('Non esegue il comando.');t.breath=i;log('Manovra',i);listen();break;
+   case 'count':beginCount();break;
+   case 'counts':go('counts');break;
    case 'take':if(!s.tip)return notice('Appoggia prima il fonendoscopio.');s.listens.push({point:{...s.tip},post:s.post,at:s.ms,phase:s.phase,breath:t.breath,bell:t.bell,weights:weights(),beat:R.read(ctx.stream,time(),s.state)});log('Auscultazione',$('#vsIntensity').textContent,'misura');listen();break;
    case 'hear':{const a=s.listens[i];s.tip={...a.point};listen();if(audio.enable())audio.play(R.sound(c.id,a.beat,a.weights),8000);break;}
    case 'priority':s.priority=i;log('Priorità',({urgent:'Immediata',early:'Precoce',scheduled:'Programmata'})[i]);plan();break;
@@ -227,7 +317,7 @@ function create(ctx){
   ${z.result.map(([k,v])=>`<div class="vs-score"><b>${k}</b> · ${typeof v==='string'?v:v?'Evidenza raccolta':'Da rivedere'}</div>`).join('')}
   ${z.improve.map(([k,v,msg])=>`<p>${msg}</p>`).join('')}${echo?.report()||''}`;
  }
- function open(k){({exam,listen,plan,extra:extension,eco:()=>echo?.open()})[k]?.();}
+ function open(k){({exam,arm:onArm,listen,counts:showCounts,plan,extra:extension,eco:()=>echo?.open()})[k]?.();}
  return {tabs,open,action,tick,bed,report,visible,extra,say,silence,dispose(){silence();echo?.dispose();}};
 }
 root.VisitaClinica={create};

@@ -108,3 +108,14 @@ test('Tutor locale · solo loopback o LAN, chiusura del flusso obbligatoria',asy
  assert.equal(T.suggestion(await read(frame+'data: [DONE]\n')),'Che medicine prende?');
  await assert.rejects(read(frame));
 });
+test('Polso · l’avvio del generatore non è un intervallo osservato, i ritardi attraversano i bordi',t=>{
+ const A=setup(t),state=byId('inversione-elettrodi').initial;
+ const s=E.source(A,state.ecg,481);s.ensure(14000);
+ const a=R.windowStats(s,4000,state,4000);
+ assert.equal(a.irregular,false);assert.equal(a.rr.length,a.count-1);
+ assert.ok(a.rr.every(x=>x>790&&x<900));
+ const v=s.ev.find(e=>e.kind==='V'&&e.t>=3200).t;
+ const b=R.windowStats(s,v+100,state,120),d=R.windowStats(s,v+200,state,100);
+ assert.deepEqual(b.vs,[v]);assert.deepEqual(b.tones,[v+45]);assert.deepEqual(b.radial,[]);
+ assert.deepEqual(d.vs,[]);assert.deepEqual(d.tones,[]);assert.deepEqual(d.radial,[v+175]);
+});

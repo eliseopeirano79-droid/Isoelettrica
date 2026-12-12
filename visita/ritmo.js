@@ -13,10 +13,19 @@ function read(stream,t,state){
   atrial:k.sinceP,eject:pump&&elapsed>s1+35&&elapsed<s2};
 }
 function windowStats(stream,t,state,span=10000){
- const vs=stream.ev.filter(e=>e.kind==='V'&&e.t>=t-span&&e.t<t);
- const beats=vs.map(e=>read(stream,e.t,state));
- const pulse=beats.filter(b=>b.pulse).length,rr=beats.map(b=>b.rr).filter(x=>x>0);
- return {count:vs.length,pulse,rr,irregular:rr.length>1&&Math.max(...rr)-Math.min(...rr)>100,
+ // Il primo meta.rr può includere l'avvio del generatore. Si misurano
+ // solo intervalli fra eventi effettivamente presenti nella finestra.
+ const start=t-span,vs=[],radial=[],tones=[];
+ for(const e of stream.ev){
+  if(e.kind!=='V'||e.t<start-200||e.t>=t)continue;
+  const b=read(stream,e.t,state);
+  if(e.t>=start)vs.push(e.t);
+  if(b.pulse&&e.t+b.delay>=start&&e.t+b.delay<t)radial.push(e.t+b.delay);
+  if(b.pump&&e.t+b.s1>=start&&e.t+b.s1<t)tones.push(e.t+b.s1);
+ }
+ const intervals=times=>times.slice(1).map((u,i)=>u-times[i]);
+ const rr=intervals(vs),pr=intervals(radial);
+ return {count:vs.length,pulse:radial.length,rr,vs,radial,tones,irregular:pr.length>1&&Math.max(...pr)-Math.min(...pr)>100,
   rate:rr.length?Math.round(60000*rr.length/rr.reduce((a,b)=>a+b,0)):null};
 }
 function weights(id,p,post,breath,bell){

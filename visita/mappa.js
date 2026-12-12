@@ -39,7 +39,6 @@ function anatomy(s,back=false){
  </g>`;
 }
 function mount(svg,s,change,mode='ecg'){
- const labels=s.aha?E.sites:E.iec,colors=E.colors[+!!s.aha];
  const isECG=mode==='ecg',extra=mode==='extra',pads=isECG?s.pads:extra?s.extra.pads:[];
  const back=extra&&s.extra.kind==='posteriori';
  const point=e=>{
@@ -48,6 +47,8 @@ function mount(svg,s,change,mode='ecg'){
  };
  const near=p=>pads.map((q,i)=>({i,d:Math.hypot(p.x-q.x,p.y-q.y)})).sort((a,b)=>a.d-b.d)[0];
  function paint(){
+  if(mode==='arm')return;
+  const labels=s.aha?E.sites:E.iec,colors=E.colors[+!!s.aha];
   let marks='';
   pads.forEach((p,i)=>{
    const w=p.wire,sel=s.sel===i||s.wire!=null&&w===s.wire,fill=w==null?'#e7ebed':colors[w];
@@ -106,5 +107,53 @@ function mount(svg,s,change,mode='ecg'){
   const q=near(point(e));if(q?.d<38){s.wire=w;apply(point(e),q.i);}
  }};
 }
-root.VisitaMappa={mount,anatomy};
+// Schizzo in vista palmare. Braccio, polso e dita sono zone didattiche,
+// indipendenti dalla risoluzione. Il tempo del segnale rimane quello della visita.
+function arm(svg,s,tool,onMove){
+ const t=s.tools,side=t.side||'dx',mirror=side==='sx';
+ const hand=`<g transform="translate(500 0) scale(${mirror?-1:1} 1)">
+  <path fill="url(#vsArmSkin)" stroke="#643f34" stroke-width="2" d="M-86 40 Q-36 19 77 45 Q84 127 66 208 Q76 272 54 351 L39 418 Q44 438 58 482 L71 554 Q72 574 57 569 L44 536 L51 592 Q46 612 34 598 L20 536 L20 615 Q10 636 -3 617 L-8 540 L-18 605 Q-27 621 -39 606 L-34 513 Q-54 515 -63 540 Q-75 554 -87 548 Q-94 543 -82 514 L-54 455 Q-42 430 -43 414 L-67 297 Q-77 250 -66 207 Q-93 127 -86 40Z"/>
+  <g fill="none" stroke="#573727" stroke-opacity=".38" stroke-width="3" stroke-linecap="round">
+   <path d="M-54 210 Q-3 223 42 204 M-31 202 L20 194 M-36 419 Q0 427 32 416 M-33 414 L19 409 M-43 492 Q-13 443 19 469 M-26 506 Q5 495 36 513 M-24 429 Q-23 369 -36 299"/>
+   <path d="M-34 569 L-16 572 M-32 587 L-20 589 M-1 569 L18 569 M1 594 L16 594 M28 557 L43 552 M32 574 L46 572 M-77 523 L-61 532"/>
+  </g></g>`;
+ const marker=(p,key)=>{
+  if(!p||p.side!==side)return '';
+  const shape=key==='pa'?`<path d="M76 22Q123 28 133 156" stroke="#182233" stroke-width="8" fill="none"/>
+   <rect x="-92" y="-49" width="184" height="98" fill="#284c66" stroke="#a2c6d6" stroke-width="3" rx="9"/>
+   <path d="M-86 -36H86 M-86 36H86 M-70 -36V36" stroke="#8aaabe" stroke-dasharray="4 4"/>
+   <text y="6" fill="white" text-anchor="middle" font-size="21">${['22–26','27–34','35–44'][t.cuff??1]} cm</text>`:
+   key==='ox'?`<path d="M0 19Q-2 57 -110 76" stroke="#aabfcb" fill="none" stroke-width="5"/><rect x="-17" y="-24" width="34" height="50" rx="10" stroke="#91bfc9" stroke-width="3" fill="#1e3a52"/><path d="M-7 11H7" stroke="#d7efff" stroke-width="5"/>`:
+   `<g fill="#e1fcff" fill-opacity=".72" stroke="#dff" stroke-width="2"><ellipse cy="-10" rx="16" ry="10"/><ellipse cy="12" rx="16" ry="10"/></g>`;
+  return `<g transform="translate(${p.x} ${p.y})">${shape}</g>`;
+ };
+ let pos=t.places[tool]?.side===side?t.places[tool]:null;
+ function paint(){
+  svg.innerHTML=`<defs><linearGradient id="vsArmSkin"><stop stop-color="#593d32"/><stop offset=".23" stop-color="${s.skin}"/><stop offset=".72" stop-color="${s.skin}"/><stop offset="1" stop-color="#805541"/></linearGradient></defs>
+   <text x="210" y="58" fill="#b9dae8" font-size="24">Arto ${mirror?'sinistro':'destro'}</text>
+   <text x="210" y="93" fill="white" font-size="20">Palmo in alto</text>${hand}
+   ${['pa','ox','polso'].filter(k=>k!==tool).map(k=>marker(t.places[k],k)).join('')}${marker(pos,tool)}`;
+ }
+ const model={tools:{},pads:[]};
+ const m=mount(svg,model,(_,moving)=>{
+   pos={...model.tip,side};t.places[tool]=pos;paint();
+   if(!moving)onMove(pos);
+ },'arm');
+ svg.setAttribute('viewBox','190 0 620 680');
+ const move=svg.onkeydown;
+ svg.onkeydown=e=>{
+  model.cursor??={x:pos?.x??500,y:pos?.y??320};
+  move(e);if(e.key.startsWith('Arrow'))m.place({...model.cursor});
+ };
+ paint();
+}
+function armSite(p,key){
+ if(!p)return false;
+ const x=(p.x-500)*(p.side==='sx'?-1:1),y=p.y;
+ if(key==='pa')return Math.abs(x)<=48&&y>=92&&y<=157;
+ if(key==='polso')return x>=-52&&x<=-4&&y>=373&&y<=431;
+ return [[-29,593],[8,610],[41,583],[61,553],[-76,537]].some(([u,v])=>Math.hypot(u-x,v-y)<23);
+}
+
+root.VisitaMappa={mount,anatomy,arm,armSite};
 })(window);
